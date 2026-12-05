@@ -368,3 +368,28 @@ def z.show(a: Z) -> String:
   match a:
     case Z{s, m}:
       z.show.go(s, m)
+
+# Square roots
+# ------------
+
+# Newton's step from above: x is at least ⌊√a⌋ and the step only lowers it,
+# until it would not; then x = ⌊√a⌋. From x = a + 1 each step at least
+# halves the excess while it is large, so twice a's bits, plus 4, suffice.
+def n.isqrt.next(fuel: Nat, +a: List<&2, U32>, +x: List<&2, U32>, +y: List<&2, U32>, c: Cmp) -> List<&2, U32>:
+  match fuel c:
+    case 0n _:
+      x
+    case 1n+p LT{}:
+      n.isqrt.next(p, a, y, n.div(n.add(y, n.div(a, y)), n.of(2)), n.cmp(n.div(n.add(y, n.div(a, y)), n.of(2)), y))
+    case 1n+p EQ{}:
+      x
+    case 1n+p GT{}:
+      x
+
+def n.isqrt.from(+a: List<&2, U32>, +x: List<&2, U32>) -> List<&2, U32>:
+  n.isqrt.next(Nat.add(Nat.add(n.size(a), n.size(a)), 4n), a, x, n.div(n.add(x, n.div(a, x)), n.of(2)), n.cmp(n.div(n.add(x, n.div(a, x)), n.of(2)), x))
+
+# ⌊√a⌋
+def n.isqrt(+a: List<&2, U32>) -> List<&2, U32>:
+  n.isqrt.from(a, n.add(a, n.of(1)))
+
