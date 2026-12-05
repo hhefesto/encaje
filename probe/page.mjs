@@ -1,14 +1,16 @@
 // Drives the page (the flake's www) in headless WebKit, as an iPhone 13
 // (Playwright's), end to end: a reference and a canvas given to the file
-// inputs, four pins tapped on each, the comparison read back.
+// inputs, the subject outlined on each with two overlapping loops (a body,
+// and an arm drawn on its own over it), the comparison read back.
 //
 //   node probe/page.mjs PLAYWRIGHT_CORE DIST OUTDIR [REF CANVAS]
 //
-// Without REF and CANVAS the pictures are drawn here: a figure, and the same
-// figure 1.5 times larger, turned and moved, with one feature (the fourth
-// pin) drawn 12 px off; the fit must then find the fourth pin the one to
-// move, and the others near 0. Screenshots of each step go to OUTDIR.
-// Prints a report; `fails` lists the checks that failed (none: all well).
+// Without REF and CANVAS the pictures are drawn here: a figure (a body and an
+// arm) on 400 x 600, and the same figure 1.5 times larger, moved by (60, 40),
+// on 700 x 1000; the fit must then find the scale 1.5 and the move (60, 40)
+// (within what drawing on a phone's pixels allows). Screenshots of each step
+// go to OUTDIR. Prints a report; `fails` lists the checks that failed (none:
+// all well).
 import { createServer } from "node:http";
 import { readFileSync, existsSync, writeFileSync } from "node:fs";
 import { join, extname } from "node:path";
@@ -37,30 +39,42 @@ const want = (name, ok, got) => { if (!ok) fails.push(name + ": " + JSON.stringi
 const shot = (n) => p.screenshot({ path: join(out, n + ".png"), fullPage: true });
 const r = {};
 
-// the figure: four marked features on a 400 x 600 picture; the canvas the
-// same 1.5 x, turned by atan(0.2), moved by (60, 40), on 700 x 1000
-const feats = [[100, 120], [300, 140], [200, 380], [150, 520]];
-const sim = ([x, y]) => [1.5 * (x - 0.2 * y) + 60, 1.5 * (0.2 * x + y) + 40];
-const canFeats = feats.map(sim).map(([x, y], i) => (i === 3 ? [x + 12, y] : [x, y]));
-const draw = async (w, h, pts) => {
+// the figure: a body and an arm that overlaps it; the canvas the same 1.5 x,
+// moved by (60, 40)
+const body = [[120, 100], [280, 100], [300, 500], [100, 500]];
+const arm = [[260, 200], [380, 240], [370, 290], [250, 270]];
+const sim = ([x, y]) => [1.5 * x + 60, 1.5 * y + 40];
+const draw = async (w, h, shapes) => {
   const q = await (await browser.newContext({ deviceScaleFactor: 1 })).newPage();
   await q.setViewportSize({ width: w, height: h });
-  const dots = pts.map(([x, y], i) => `<circle cx="${x}" cy="${y}" r="9" fill="hsl(${i * 80},70%,45%)"/>`).join("");
-  await q.setContent(`<body style="margin:0"><svg width="${w}" height="${h}" style="display:block;background:#f4efe6"><path d="M${pts.map((p) => p.join(" ")).join(" L")} Z" fill="none" stroke="#333" stroke-width="3"/>${dots}</svg></body>`);
+  const paths = shapes.map((s, i) => `<path d="M${s.map((p) => p.join(" ")).join(" L")} Z" fill="hsl(${20 + i * 160},45%,55%)" stroke="#333" stroke-width="3"/>`).join("");
+  await q.setContent(`<body style="margin:0"><svg width="${w}" height="${h}" style="display:block;background:#f4efe6">${paths}</svg></body>`);
   const b = await q.screenshot({ type: "png" });
   await q.close();
   return b;
 };
 const given = !!(refArg && canArg);
-const refBuf = given ? readFileSync(refArg) : await draw(400, 600, feats);
-const canBuf = given ? readFileSync(canArg) : await draw(700, 1000, canFeats);
+const refBuf = given ? readFileSync(refArg) : await draw(400, 600, [body, arm]);
+const canBuf = given ? readFileSync(canArg) : await draw(700, 1000, [body.map(sim), arm.map(sim)]);
 const file = (name, buf) => ({ name, mimeType: name.endsWith(".png") ? "image/png" : "image/jpeg", buffer: buf });
 
-// a tap at a picture's own pixel (x, y): where it shows on the page
-const tap = async (sel, [x, y], natW) => {
+// a loop through a picture's own pixels, with a finger (the mouse: pointer
+// events), in small steps along each edge, back to the start
+const loop = async (sel, pts, natW) => {
+  await p.locator(sel).scrollIntoViewIfNeeded();
   const b = await p.locator(sel).boundingBox();
+  const vh = p.viewportSize().height;
+  if (b.y < 0 || b.y + b.height > vh) fails.push("the picture fits the screen: " + JSON.stringify([b.y, b.height, vh]));
   const k = b.width / natW;
-  await p.locator(sel).click({ position: { x: x * k, y: y * k } });
+  const at = ([x, y]) => [b.x + x * k, b.y + y * k];
+  const [x0, y0] = at(pts[0]);
+  await p.mouse.move(x0, y0);
+  await p.mouse.down();
+  for (const q of [...pts.slice(1), pts[0]]) {
+    const [x, y] = at(q);
+    await p.mouse.move(x, y, { steps: 12 });
+  }
+  await p.mouse.up();
 };
 
 try {
@@ -74,7 +88,6 @@ try {
   await p.waitForSelector(".shot .frame img");
   r.refDims = await p.textContent(".dims");
   want("reference read", given || r.refDims.includes("400 × 600"), r.refDims);
-  await shot("2-reference");
   await p.click("text=Next: the canvas");
 
   // 2: the canvas, "taken" (the input with capture)
@@ -82,80 +95,64 @@ try {
   await p.setInputFiles('input[data-slot="can"][capture]', file(given ? canArg : "canvas.png", canBuf));
   await p.waitForSelector(".shot .frame img");
   r.canDims = await p.textContent(".dims");
-  await p.fill(".cm input", "40");
-  await shot("3-canvas");
-  await p.click("text=Next: pins");
+  await p.click("text=Next: outline");
 
-  // 3: pins. On a phone one picture shows at a time, and it stays: all the
-  // pins on the reference, then the canvas's tab, the same pins in order
+  // 3: outline. On a phone one picture shows at a time
   await p.waitForSelector("#photo-ref");
-  await shot("4-pins-empty");
+  await shot("2-outline-empty");
+  r.say0 = await p.textContent(".say");
   const nat = async (slot) => p.evaluate((s) => document.querySelector("#photo-" + s).naturalWidth, slot);
   const rw = await nat("ref"), cw = await nat("can");
-  const refPts = given ? [[0.3, 0.3], [0.7, 0.3], [0.5, 0.6], [0.4, 0.85]].map(([a, b]) => [a * rw, b * rw * 1.3]) : feats;
-  const canPts = given ? [[0.3, 0.3], [0.7, 0.32], [0.5, 0.6], [0.42, 0.85]].map(([a, b]) => [a * cw, b * cw * 1.3]) : canFeats;
-  for (let i = 0; i < 4; i++) {
-    await tap("#photo-ref", refPts[i], rw);
-    r["say" + i] = await p.textContent(".say");
-  }
+  const t0 = Date.now();
+  await loop("#photo-ref", body, rw);
+  r.msBody = Date.now() - t0;
+  r.note1 = await p.textContent(".note");
+  // a slip: a tiny loop is not kept
+  await loop("#photo-ref", [[200, 300], [203, 300], [203, 303]], rw);
+  r.noteSlip = await p.textContent(".note");
+  want("a slip is not a loop", /too small/.test(r.noteSlip), r.noteSlip);
+  await loop("#photo-ref", arm, rw);
+  r.note2 = await p.textContent(".note");
+  want("two loops on the reference", /2 loops/.test(r.note2), r.note2);
+  r.pathsRef = await p.$$eval('[data-pane="ref"] .marks path', (ps) => ps.length);
   r.stays = await p.$eval('[data-pane="ref"]', (e) => e.classList.contains("on"));
-  want("the reference stays after a pin", r.stays, r.stays);
+  want("the reference stays", r.stays, r.stays);
+  await shot("3-outline-ref");
   await p.click(".tab >> text=Canvas");
-  for (let i = 0; i < 4; i++) await tap("#photo-can", canPts[i], cw);
-  r.chips = await p.$$eval(".chip", (cs) => cs.map((c) => c.textContent));
-  want("four pins", r.chips.length === 4 && r.chips.every((c) => /^\d$/.test(c)), r.chips);
-  r.marksRef = await p.$$eval('[data-pane="ref"] .pin', (g) => g.length);
-  want("marks on the reference", r.marksRef === 4, r.marksRef);
-  await p.click(".tab >> text=Reference");
-  await shot("5-pins-ref");
-  await p.click(".tab >> text=Canvas");
-  await shot("6-pins-can");
-
-  // zoom: the picture shows twice as wide as its pane, which scrolls
-  await p.click(".zooms .tab >> text=2×");
-  r.zoom2 = await p.evaluate(() => { const i = document.querySelector("#photo-can"); return Math.round((100 * i.getBoundingClientRect().width) / i.closest(".pane").clientWidth) / 100; });
-  want("zoom 2x", Math.abs(r.zoom2 - 2) < 0.05, r.zoom2);
-  await shot("6b-zoom");
-  await p.click(".zooms .tab >> text=1×");
-
-  // pick pin 2 up and put it back where it was: nothing changes
-  await tap("#photo-can", canPts[1], cw);
-  r.pickNote = await p.textContent(".note");
-  await tap("#photo-can", canPts[1], cw);
+  await loop("#photo-can", body.map(sim), cw);
+  await loop("#photo-can", arm.map(sim), cw);
+  // Undo takes the arm away; drawn again
+  await p.click("button:text-is(\"Undo\")");
+  r.afterUndo = await p.$$eval('[data-pane="can"] .marks g[opacity] path', (ps) => ps.length);
+  want("undo takes the last loop", r.afterUndo === 1, r.afterUndo);
+  await loop("#photo-can", arm.map(sim), cw);
+  r.tabs = await p.$$eval(".sides .tab", (ts) => ts.map((t) => t.textContent));
+  want("both outlined", r.tabs.every((t) => t.endsWith("✓")), r.tabs);
+  await shot("4-outline-can");
 
   // 4: compare
+  const t1 = Date.now();
   await p.click("text=Compare →");
-  await p.waitForSelector(".score strong");
-  r.score = await p.textContent(".score strong");
-  r.rows = await p.$$eval(".rows li", (ls) => ls.map((l) => l.textContent));
-  r.ghost = await p.$$eval(".view .ghost", (g) => g.map((x) => x.getAttribute("transform")));
+  await p.waitForSelector(".view .fitted");
+  r.msCompare = Date.now() - t1;
+  r.fitted = await p.$eval(".view .fitted", (g) => g.getAttribute("transform"));
+  const m = /matrix\(([-\d.e]+) 0 0 ([-\d.e]+) ([-\d.e]+) ([-\d.e]+)\)/.exec(r.fitted || "");
   if (!given) {
-    // probe/Outlier.expected, the exact fit of the exact pins: pin 3 off by
-    // 4.84 px, pin 4 by 4.15, pins 1 and 2 by 2.38 and 1.87; on a 700 px
-    // canvas 40 cm wide, 0.28, 0.24, 0.14 and 0.11 cm. Taps land within a
-    // CSS pixel (about 2.3 px of the canvas here), so: 3 and 4 first, each
-    // within 0.1 cm, and the sum of the four within 0.2 cm
-    const cm = r.rows.map((x) => [x[0], Number(/move it ([\d.]+) cm/.exec(x)?.[1])]);
-    r.cm = cm;
-    const at = (k) => cm.find(([n]) => n === k)?.[1];
-    want("pins 3 and 4 first", [cm[0]?.[0], cm[1]?.[0]].sort().join() === "3,4", cm);
-    want("pin 3 about 0.28 cm", Math.abs(at("3") - 0.28) <= 0.15, cm);
-    want("pin 4 about 0.24 cm", Math.abs(at("4") - 0.24) <= 0.15, cm);
-    want("the sum about 0.77 cm", Math.abs(cm.reduce((a, [, v]) => a + v, 0) - 0.77) <= 0.2, cm);
-    // the length agrees with its parts (both rounded to the nearest)
-    for (const x of r.rows) {
-      const m = /move it ([\d.]+) cm: ([\d.]+) cm \w+, ([\d.]+) cm/.exec(x);
-      if (m) want("length of its parts: " + x, Math.abs(Math.hypot(+m[2], +m[3]) - +m[1]) <= 0.08, x);
-      else want("one part: " + x, /^\dmove it [\d.]+ cm (left|right|up|down)$|^\din place$/.test(x), x);
+    want("the fit's form", !!m, r.fitted);
+    if (m) {
+      r.fit = { s: +m[1], bx: +m[3], by: +m[4] };
+      // a CSS pixel is 1.1 px of the reference and 1.9 of the canvas here
+      want("scale about 1.5", Math.abs(r.fit.s - 1.5) <= 0.03, r.fit);
+      want("move about (60, 40)", Math.abs(r.fit.bx - 60) <= 8 && Math.abs(r.fit.by - 40) <= 8, r.fit);
     }
   }
-  want("a ghost", r.ghost.length === 1, r.ghost);
-  await shot("7-compare");
+  await shot("5-compare-outlines");
+  await p.click(".tab >> text=Ghost");
+  r.ghost = await p.$$eval(".view .ghost", (g) => g.map((x) => x.getAttribute("clip-path")));
+  want("a ghost cut to the outline", r.ghost.length === 1 && r.ghost[0] === "url(#cut)", r.ghost);
+  await shot("6-ghost");
   await p.click(".tab >> text=Difference");
-  await shot("8-difference");
-  await p.click(".tab >> text=Corrections");
-  await shot("9-corrections");
-  r.fadeHidden = await p.$eval(".fade", (e) => getComputedStyle(e).visibility);
+  await shot("7-difference");
 } catch (e) {
   fails.push("threw: " + e.message);
   await shot("error").catch(() => {});

@@ -106,6 +106,16 @@ button:disabled { opacity: .45; cursor: default; }
 .pane { overflow: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; }
 .zoomer { position: relative; width: calc(var(--z, 1) * 100%); }
 .pins .pane { max-height: 74vh; }
+/* outlines: a finger on a picture draws (no scrolling, no zoom) */
+.blobs { --tall: 60vh; }
+@supports (height: 1svh) { .blobs { --tall: 60svh; } }
+.blobs .pane { max-height: none; overflow: hidden; touch-action: none; }
+.blobs .zoomer { margin: 0 auto; }
+.pins.blobs .bar { position: static; margin: 14px 0 0; padding: 0; background: none; border: 0; -webkit-backdrop-filter: none; backdrop-filter: none; }
+.blobs .pane img { touch-action: none; }
+.keys { display: flex; gap: 14px; margin: 0 0 10px; font-size: 14px; color: var(--ink-2); }
+.key { display: inline-flex; align-items: center; gap: 6px; }
+.key::before { content: ""; width: 18px; height: 0; border-top: 3px solid var(--c); border-radius: 2px; }
 @media (min-width: 760px) {
   .pins .sides { display: none; }
   .panes { grid-template-columns: 1fr 1fr; align-items: start; }
