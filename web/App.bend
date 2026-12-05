@@ -269,14 +269,15 @@ def pins.near(ps: List<&2, Pn>, +side: U32, +z: G.C, +reach2: Q.Q) -> U32:
 def other(+side: U32) -> U32:
   Bool.pick(U32, U32.is_eq(side, 0), 1, 0)
 
-# after pin k got its point on side: on to the other side if it lacks one
-# there (the next tap places it), else nothing waits
+# after pin k got its point on side: the picture stays (more pins go on it,
+# or one is picked up and moved); nothing waits. The other picture's taps
+# place the pins it lacks, in order
 def after.place(s: S, +k: U32, +side: U32, waits: Bool) -> S:
   match waits:
     case True{}:
-      s.sel(s.side(s, other(side)), k)
+      s.note(s.sel(s, 0), "Pin " ++ U32.show(k) ++ " placed. Add more here, tap a pin to move it, or switch to the " ++ Bool.pick(String, U32.is_eq(side, 0), "canvas", "reference") ++ " to place it there.")
     case False{}:
-      s.note(s.sel(s.side(s, 0), 0), "Pin " ++ U32.show(k) ++ " placed on both. Next: another feature on the reference.")
+      s.note(s.sel(s, 0), "Pin " ++ U32.show(k) ++ " placed on both.")
 
 def place.waits(m: Maybe<&2, Pn>, +side: U32) -> Bool:
   match m:
@@ -756,7 +757,7 @@ def pins.say.go(+side: U32, +sel: U32, +n: U32, waiting: Bool) -> String:
     case True{}:
       "Tap where pin " ++ U32.show(sel) ++ " goes on the " ++ Bool.pick(String, U32.is_eq(side, 0), "reference", "canvas") ++ "."
     case False{}:
-      Bool.pick(String, U32.is_lt(n, 2), "Tap a feature on the reference (an eye corner, the chin, a knuckle), then the same one on the canvas. Two pins at least; four or more spread wide work best.",
+      Bool.pick(String, U32.is_lt(n, 2), "Tap features on the reference (an eye corner, the chin, a knuckle), then switch to the canvas and tap the same ones in the same order. Two pins at least; four or more spread wide work best.",
         "Add more pins, or tap a pin to move it. When they are in place, compare.")
 
 def pins.say(+side: U32, +sel: U32, +n: U32) -> String:

@@ -86,8 +86,8 @@ try {
   await shot("3-canvas");
   await p.click("text=Next: pins");
 
-  // 3: pins. On a phone one picture shows at a time; each tap on the
-  // reference moves on to the canvas, and back
+  // 3: pins. On a phone one picture shows at a time, and it stays: all the
+  // pins on the reference, then the canvas's tab, the same pins in order
   await p.waitForSelector("#photo-ref");
   await shot("4-pins-empty");
   const nat = async (slot) => p.evaluate((s) => document.querySelector("#photo-" + s).naturalWidth, slot);
@@ -97,8 +97,11 @@ try {
   for (let i = 0; i < 4; i++) {
     await tap("#photo-ref", refPts[i], rw);
     r["say" + i] = await p.textContent(".say");
-    await tap("#photo-can", canPts[i], cw);
   }
+  r.stays = await p.$eval('[data-pane="ref"]', (e) => e.classList.contains("on"));
+  want("the reference stays after a pin", r.stays, r.stays);
+  await p.click(".tab >> text=Canvas");
+  for (let i = 0; i < 4; i++) await tap("#photo-can", canPts[i], cw);
   r.chips = await p.$$eval(".chip", (cs) => cs.map((c) => c.textContent));
   want("four pins", r.chips.length === 4 && r.chips.every((c) => /^\d$/.test(c)), r.chips);
   r.marksRef = await p.$$eval('[data-pane="ref"] .pin', (g) => g.length);
