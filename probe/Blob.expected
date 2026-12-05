@@ -8,3 +8,10 @@ apart area 200 centroid (15, 5)
 s=2 b=(3, 4)
 none
 M0 0 L1 0 L1 1 L0 1 Z M5 5 L6 5 L6 6 L5 6 Z 
+erase area 8019.06 centroid (49.999992, 50.00002)
+dab area 314.1716 centroid (199.99998, 199.99986)
+add area 12297.395 centroid (78.02295, 50.00001)
+again area 10000 centroid (50, 50)
+snap in 213 points, radius 99 to 101
+snap out 288 points, radius 99 to 100
+snap on 251 points, radius 99 to 101
