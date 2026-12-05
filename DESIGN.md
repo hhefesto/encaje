@@ -71,6 +71,44 @@ how it's turned are not errors.
   - Optimality: no other Sim has less squared error. (Checked against the
     exact minimizer's normal equations.)
 
+## Traces as epicycles (Fourier)
+
+The user, 12-05: "There is some work on the FFT and epicycles to draw traces
+from points (maybe two, one for the x-axis and one for the y-axis). We can
+use this to do the trace. Use the best method". That work is slide 16 of
+telomare-laws.hhefesto.dev (`~/src/telomare-laws-site/epicycles/`):
+`trace.bend` walks a picture's outline (Moore neighbours), picks N points
+evenly along it and transforms them; `Epi.bend` turns the coefficients into
+circles; three.js draws them.
+
+- One complex transform, not two: a closed trace is z : ℤ_N → ℚ[i],
+  zₙ = xₙ + i·yₙ. Its DFT Z carries both axes at once (x's transform is the
+  conjugate-even half of Z, y's the odd half), so the "x and y" idea is kept
+  at half the work.
+- Why it fits encaje: every move the fit cares about is simple on Z.
+  - similarity z ↦ a·z + b (a = scale·rotation): Z₀ ↦ a·Z₀ + N·b, Zₖ ↦ a·Zₖ.
+  - starting the trace m points later: Zₖ ↦ ωᵏᵐ·Zₖ.
+  - walking it the other way: Zₖ ↦ Z₋ₖ.
+  - keeping K terms is a smoothing; K = N changes nothing.
+- Use, step by step:
+  1. align: the start shift m that best matches the two traces is the peak
+     of their circular cross-correlation, one FFT each way (N log N); the
+     direction is tried both ways.
+  2. fit: by Parseval, the best a over the coefficients equals the best a
+     over the points, a = Σ conj(rₙ)·wₙ / Σ |rₙ|² (both centred). So the fit
+     itself is computed over the points, exact in ℚ, without twiddles.
+  3. draw: the overlay is the reference's epicycles, mapped by a and b, over
+     the canvas photo.
+- Exactness: twiddles (cos, sin) are not in ℚ beyond N = 4, so every Fourier
+  step is fixed point (as in `fft.tel`) and carries a stated, measured
+  tolerance (slide 16: at most 0.47 at radius 32 for N = 128). Pins, `fit`
+  and `err` stay exact. A law never claims more than the tolerance.
+- Laws (over example traces): shift, reversal and similarity act on Z as
+  above, within tolerance; inverse ∘ forward = id within tolerance; Parseval;
+  fit over Z = fit over the points; align recovers a known shift exactly.
+- Limits: Moore tracing needs a clean outline. A painting photo is not one:
+  the canvas trace starts from a threshold of a marked region, edited by hand.
+
 ## The answer
 
 - `err(pairs, S)` — per pin, the vector ⟦S⟧(refᵢ) − wipᵢ: "move this point
@@ -88,7 +126,8 @@ how it's turned are not errors.
    coordinates in cm.
 2. Reference → suggested trace (edges → strokes → simplified). Law:
    simplification stays within its tolerance, and a tolerance of 0 changes
-   nothing.
+   nothing. Closed outlines go through the epicycles above (smoothing =
+   keeping K terms; alignment of start and direction).
 3. Both traces edited by hand, with pins named the same on both.
 4. `fit` → overlay (map S over the reference trace, drawn over the canvas
    photo) → `err` arrows in cm, largest first.
