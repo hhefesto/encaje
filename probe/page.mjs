@@ -22,7 +22,7 @@ import { readFileSync, existsSync, writeFileSync } from "node:fs";
 import { join, extname } from "node:path";
 
 const [core, dist, out, refArg, canArg, loopsArg] = process.argv.slice(2);
-const types = { ".html": "text/html", ".js": "text/javascript" };
+const types = { ".html": "text/html", ".js": "text/javascript", ".jpg": "image/jpeg" };
 const server = createServer((q, a) => {
   const p = decodeURIComponent(q.url.split("?")[0]);
   const f = join(dist, p === "/" ? "index.html" : p);
@@ -108,9 +108,26 @@ try {
   await shot("1-empty");
   r.title = await p.title();
 
+  // 0: the default pictures (the page's own), one button each
+  await p.click('button[data-slot="ref"][data-src]');
+  await p.waitForSelector(".shot .frame img");
+  r.refDefault = await p.textContent(".dims");
+  want("the default reference", r.refDefault.includes("801 × 1397"), r.refDefault);
+  const srcRef = await p.$eval(".shot .frame img", (i) => i.src);
+  await shot("0-default-ref");
+  await p.click("text=Next: the canvas");
+  await p.click('button[data-slot="can"][data-src]');
+  await p.waitForSelector(".shot .frame img");
+  r.canDefault = await p.textContent(".dims");
+  want("the default canvas", r.canDefault.includes("1800 × 2400"), r.canDefault);
+  const srcCan = await p.$eval(".shot .frame img", (i) => i.src);
+  await shot("0-default-can");
+  await p.click(".navb >> text=Reference");
+  await p.waitForSelector('.shot input[data-slot="ref"]:not([capture])', { state: "attached" });
+
   // 1: the reference, from the library (the input without capture)
   await p.setInputFiles('input[data-slot="ref"]:not([capture])', file(given ? refArg : "ref.png", refBuf));
-  await p.waitForSelector(".shot .frame img");
+  await p.waitForFunction((u) => { const i = document.querySelector(".shot .frame img"); return i && i.src !== u; }, srcRef);
   r.refDims = await p.textContent(".dims");
   want("reference read", given || r.refDims.includes("400 × 600"), r.refDims);
   await p.click("text=Next: the canvas");
@@ -118,7 +135,7 @@ try {
   // 2: the canvas, "taken" (the input with capture)
   await p.waitForSelector('input[data-slot="can"][capture]', { state: "attached" });
   await p.setInputFiles('input[data-slot="can"][capture]', file(given ? canArg : "canvas.png", canBuf));
-  await p.waitForSelector(".shot .frame img");
+  await p.waitForFunction((u) => { const i = document.querySelector(".shot .frame img"); return i && i.src !== u; }, srcCan);
   r.canDims = await p.textContent(".dims");
   await p.click("text=Next: outline");
 

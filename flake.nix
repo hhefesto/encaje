@@ -57,6 +57,8 @@
           # bend-frp) compiled to JavaScript, and the shim web/encaje.js
           www = inSource pkgs "www" [ ] ''
             bend web/index.html -o $out
+            # the default pictures (the preset buttons read them)
+            [ -e $out/default/ref.jpg ] || cp -r web/default $out/default
           '';
           # `encaje [PORT]` serves the page on 127.0.0.1:PORT (8097)
           default = pkgs.writeShellApplication {

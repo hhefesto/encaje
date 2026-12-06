@@ -578,6 +578,14 @@ def picker(+slot: String, cam: Bool, +cls: String, +label: String, +icon: String
      W.el("span", [W.cls("ic")], [W.text(icon)]),
      W.el("span", [], [W.text(label)])])
 
+# the default picture of a slot (web/default/ref.jpg, can.jpg: the reference
+# and the canvas the page is used with most): a button the shim answers by
+# reading data-src as it would a chosen file
+def preset(+slot: String, +label: String) -> W.Html:
+  W.el("button", [W.Prop{"type", "button"}, W.cls("pick preset"), W.Prop{"data-slot", slot}, W.Prop{"data-src", "default/" ++ slot ++ ".jpg"}],
+    [W.el("span", [W.cls("ic")], [W.text("★")]),
+     W.el("span", [], [W.text(label)])])
+
 def nav.item(+cur: U32, +k: U32, on: Bool, +label: String) -> W.Html:
   W.el("li", [W.cls(Bool.pick(String, U32.is_eq(cur, k), "on", Bool.pick(String, U32.is_lt(k, cur), "done", "")))],
     [btn.if(on, "go:" ++ U32.show(k), "navb", U32.show(k) ++ "  " ++ label)])
@@ -606,7 +614,8 @@ def photo.empty(+slot: String, +busy: Bool, +title: String, +tip: String) -> W.H
      W.el("p", [W.cls("tip")], [W.text(tip)]),
      W.el("div", [W.cls("picks")],
        [picker(slot, True{}, "primary", "Take a photo", "◉"),
-        picker(slot, False{}, "", "Choose a picture", "▤")]),
+        picker(slot, False{}, "", "Choose a picture", "▤"),
+        preset(slot, "Use the default")]),
      W.el("p", [W.cls("wait")], [W.text("Reading the picture…")])])
 
 def photo.full(+slot: String, +i: Img, +busy: Bool, +title: String, +next: U32, +next_label: String) -> W.Html:
@@ -617,6 +626,7 @@ def photo.full(+slot: String, +i: Img, +busy: Bool, +title: String, +next: U32, 
      W.el("div", [W.cls("picks")],
        [picker(slot, True{}, "", "Retake", "◉"),
         picker(slot, False{}, "", "Choose another", "▤"),
+        preset(slot, "Default"),
         btn("go:" ++ U32.show(next), "primary", next_label)])])
 
 def photo.step.go(+slot: String, +i: Img, +busy: Bool, +title: String, +tip: String, +next: U32, +next_label: String, has: Bool) -> W.Html:

@@ -7,7 +7,9 @@
 // as "slot width height url" (the host's "images", asked once as the page
 // opens); "slot busy" as it starts, "slot fail" if it cannot be read. The
 // browser turns the photo as its EXIF says (image-orientation: from-image).
-// Photos stay on the device: nothing is uploaded.
+// Photos stay on the device: nothing is uploaded. A default picture (a
+// button with data-slot and data-src, the page's own web/default/*.jpg) is
+// read the same way.
 //
 // samples (Blob.bend's snap asks): "slot x y x y ..." (the picture's own
 // pixels) -> "slot " and, for each place, its colour as three characters
@@ -69,21 +71,36 @@ const shrink = (file, slot) =>
 
 const urls = {};
 
+// a picture for a slot, as a file or as the promise of one
+const take = (slot, file) => {
+  if (!told) return;
+  told(slot + " busy");
+  Promise.resolve(file)
+    .then((f) => shrink(f, slot))
+    .then(
+      ({ url, w, h }) => {
+        if (urls[slot]) URL.revokeObjectURL(urls[slot]);
+        urls[slot] = url;
+        told(slot + " " + w + " " + h + " " + url);
+      },
+      () => told(slot + " fail"),
+    );
+};
+
 document.addEventListener("change", (ev) => {
   const t = ev.target;
   if (!t || !t.matches || !t.matches("input[type=file][data-slot]")) return;
   const slot = t.dataset.slot, f = t.files && t.files[0];
   t.value = "";
-  if (!f || !told) return;
-  told(slot + " busy");
-  shrink(f, slot).then(
-    ({ url, w, h }) => {
-      if (urls[slot]) URL.revokeObjectURL(urls[slot]);
-      urls[slot] = url;
-      told(slot + " " + w + " " + h + " " + url);
-    },
-    () => told(slot + " fail"),
-  );
+  if (f) take(slot, f);
+});
+
+// a default picture (a button with data-slot and data-src, App.bend's
+// preset): the page's own file, read as a chosen one is
+document.addEventListener("click", (ev) => {
+  const t = ev.target && ev.target.closest && ev.target.closest("button[data-slot][data-src]");
+  if (!t) return;
+  take(t.dataset.slot, fetch(t.dataset.src).then((r) => (r.ok ? r.blob() : Promise.reject(new Error("fetch")))));
 });
 
 export const host = {

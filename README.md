@@ -24,7 +24,9 @@ they part, the proportions differ.
 - `LAWS.bend`, `PROOF.bend`: the laws, each checked as a derivation of its own.
 - `DESIGN.md`: the denotational design.
 
-Photos stay on the device: nothing is uploaded.
+Photos stay on the device: nothing is uploaded. Each step also has a
+default picture ("Use the default"): `web/default/ref.jpg` and `can.jpg`, the
+reference and the canvas the page was built against.
 
     nix build .#www        # the site
     nix run                # serves it on 127.0.0.1:8097
