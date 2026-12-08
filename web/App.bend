@@ -1,12 +1,17 @@
 import Base
 import ../bend-frp/Web.bend as W
 import ../Blob.bend as B
+import ../Flat.bend as F
 
 # encaje: the page. A bend-frp app: every state is a fold of the page's
 # inputs, and the view a function of the state.
 #
 #   1 Reference   a photo of the model, or a picture chosen
-#   2 Canvas      a photo of the painting, straight on, filling the frame
+#   2 Canvas      a photo of the painting, its four corners in it; the
+#                 corners marked (dragged onto them), and the photo
+#                 straightened through them (Flat.bend; the drawing again
+#                 is the host's "warp"), so the canvas is a true rectangle
+#                 however the photo was taken
 #   3 Outline     on each picture, the subject covered: closed loops drawn
 #                 with a finger (or the mouse), each moved onto the picture's
 #                 edges near it as the finger lifts (Blob.bend's snap; it can
@@ -14,9 +19,10 @@ import ../Blob.bend as B
 #                 from it. One loop round the whole subject will do; more
 #                 loops add parts that stick out (an arm, a hand), and where
 #                 they overlap they join
-#   4 Compare     the reference's cover, scaled to the canvas's area and
-#                 centred on it (Blob.bend's fit), over the canvas: its
-#                 outline, or the reference itself cut to it
+#   4 Compare     the reference's cover, scaled to the canvas's area,
+#                 centred on it and turned to where the two overlap most
+#                 (Blob.bend's fit), over the canvas: its outline, or the
+#                 reference itself cut to it
 #
 # Pictures come from web/encaje.js (the host's "images"): "slot w h url".
 # Drawing is three Listens on the document: pointerdown starts a loop or a
@@ -36,21 +42,34 @@ type Img is Data:
 type T is Data:
   T{+tool: U32, +size: U32, +snap: Bool}
 
-# step: 1..4; ref, can: the pictures; br, bc: their covers (what was done on
-# each, in order); side: the picture shown for drawing on a phone (0
-# reference, 1 canvas), and the one Undo and Clear act on; pen: the picture a
-# loop or stroke is being drawn on (0 none, 1 reference, 2 canvas), live: its
-# points so far, last first; mode: what Compare shows ("outline", "ghost",
-# "diff"); busy: the slot a picture is being read for ("": none); note: a
-# passing message; tl: the tools
+# The canvas's straightening (step 2) and the fit: raw, the canvas's photo
+# as taken; qd, the canvas's four corners marked on it (its own pixels, in
+# any order); grab, the corner being moved (1..4; 0: none), and g0, c0,
+# where the finger and that corner were as the move began; cw, ch, the
+# canvas's width and height as typed ("": not given); ft, the fit, made as
+# Compare opens (the covers cannot change there)
+type Fl is Data:
+  Fl{+raw: Img, +qd: List<&2, B.P>, +grab: U32, +g0: B.P, +c0: B.P, +cw: String, +ch: String, +ft: Maybe<&2, B.Fit>}
+
+# step: 1..4; ref, can: the pictures (can: the canvas straightened); br,
+# bc: their covers (what was done on each, in order); side: the picture
+# shown for drawing on a phone (0 reference, 1 canvas), and the one Undo and
+# Clear act on; pen: the picture a loop or stroke is being drawn on (0 none,
+# 1 reference, 2 canvas), live: its points so far, last first; mode: what
+# Compare shows ("outline", "ghost", "diff"); busy: the slot a picture is
+# being read for ("": none); note: a passing message; tl: the tools; fl:
+# the straightening, and the fit
 type S is Data:
-  S{+step: U32, +ref: Img, +can: Img, +br: List<&2, B.Op>, +bc: List<&2, B.Op>, +side: U32, +pen: U32, +live: List<&2, B.P>, +mode: String, +busy: String, +note: String, +tl: T}
+  S{+step: U32, +ref: Img, +can: Img, +br: List<&2, B.Op>, +bc: List<&2, B.Op>, +side: U32, +pen: U32, +live: List<&2, B.P>, +mode: String, +busy: String, +note: String, +tl: T, +fl: Fl}
 
 def img.none() -> Img:
   Img{"", 0, 0}
 
+def fl.none() -> Fl:
+  Fl{img.none(), [], 0, B.P{0, 0}, B.P{0, 0}, "", "", None{}}
+
 def init() -> S:
-  S{1, img.none(), img.none(), [], [], 0, 0, [], "outline", "", "", T{0, 20, True{}}}
+  S{1, img.none(), img.none(), [], [], 0, 0, [], "outline", "", "", T{0, 20, True{}}, fl.none()}
 
 # Small helpers
 # -------------
@@ -120,67 +139,104 @@ def rad(+t: T, +i: Img) -> U32:
 
 def s.note(s: S, +n: String) -> S:
   match s:
-    case S{st, rf, cv, br, bc, sd, pn, lv, md, bz, no, tl}:
-      S{st, rf, cv, br, bc, sd, pn, lv, md, bz, n, tl}
+    case S{st, rf, cv, br, bc, sd, pn, lv, md, bz, no, tl, fl}:
+      S{st, rf, cv, br, bc, sd, pn, lv, md, bz, n, tl, fl}
+
+# the fit, made as Compare opens
+def fl.fit(now: Bool, f: Fl, +br: List<&2, B.Op>, +bc: List<&2, B.Op>) -> Fl:
+  match now f:
+    case False{} g:
+      g
+    case True{} Fl{raw, qd, gb, g0, c0, cw, ch, ft}:
+      Fl{raw, qd, gb, g0, c0, cw, ch, B.fit(br, bc)}
 
 def s.go(s: S, +k: U32) -> S:
   match s:
-    case S{st, rf, cv, br, bc, sd, pn, lv, md, bz, no, tl}:
-      S{k, rf, cv, br, bc, sd, 0, [], md, bz, "", tl}
+    case S{st, rf, cv, +br, +bc, sd, pn, lv, md, bz, no, tl, fl}:
+      S{k, rf, cv, br, bc, sd, 0, [], md, bz, "", tl, fl.fit(U32.is_eq(k, 4), fl, br, bc)}
 
 def s.side(s: S, +k: U32) -> S:
   match s:
-    case S{st, rf, cv, br, bc, sd, pn, lv, md, bz, no, tl}:
-      S{st, rf, cv, br, bc, k, 0, [], md, bz, no, tl}
+    case S{st, rf, cv, br, bc, sd, pn, lv, md, bz, no, tl, fl}:
+      S{st, rf, cv, br, bc, k, 0, [], md, bz, no, tl, fl}
 
 def s.mode(s: S, +m: String) -> S:
   match s:
-    case S{st, rf, cv, br, bc, sd, pn, lv, md, bz, no, tl}:
-      S{st, rf, cv, br, bc, sd, pn, lv, m, bz, no, tl}
+    case S{st, rf, cv, br, bc, sd, pn, lv, md, bz, no, tl, fl}:
+      S{st, rf, cv, br, bc, sd, pn, lv, m, bz, no, tl, fl}
 
 def s.busy(s: S, +b: String) -> S:
   match s:
-    case S{st, rf, cv, br, bc, sd, pn, lv, md, bz, no, tl}:
-      S{st, rf, cv, br, bc, sd, pn, lv, md, b, "", tl}
+    case S{st, rf, cv, br, bc, sd, pn, lv, md, bz, no, tl, fl}:
+      S{st, rf, cv, br, bc, sd, pn, lv, md, b, "", tl, fl}
 
 def s.tool(s: S, +k: U32) -> S:
   match s:
-    case S{st, rf, cv, br, bc, sd, pn, lv, md, bz, no, T{tk, z, sn}}:
-      S{st, rf, cv, br, bc, sd, 0, [], md, bz, "", T{k, z, sn}}
+    case S{st, rf, cv, br, bc, sd, pn, lv, md, bz, no, T{tk, z, sn}, fl}:
+      S{st, rf, cv, br, bc, sd, 0, [], md, bz, "", T{k, z, sn}, fl}
 
 def s.size(s: S, +k: U32) -> S:
   match s:
-    case S{st, rf, cv, br, bc, sd, pn, lv, md, bz, no, T{tk, z, sn}}:
-      S{st, rf, cv, br, bc, sd, pn, lv, md, bz, no, T{tk, U32.clamp(k, 4, 120), sn}}
+    case S{st, rf, cv, br, bc, sd, pn, lv, md, bz, no, T{tk, z, sn}, fl}:
+      S{st, rf, cv, br, bc, sd, pn, lv, md, bz, no, T{tk, U32.clamp(k, 4, 120), sn}, fl}
 
 def s.snap(s: S) -> S:
   match s:
-    case S{st, rf, cv, br, bc, sd, pn, lv, md, bz, no, T{tk, z, sn}}:
-      S{st, rf, cv, br, bc, sd, pn, lv, md, bz, Bool.pick(String, sn, "New loops stay as drawn.", "New loops go onto the picture's edges near them."), T{tk, z, Bool.not(sn)}}
+    case S{st, rf, cv, br, bc, sd, pn, lv, md, bz, no, T{tk, z, sn}, fl}:
+      S{st, rf, cv, br, bc, sd, pn, lv, md, bz, Bool.pick(String, sn, "New loops stay as drawn.", "New loops go onto the picture's edges near them."), T{tk, z, Bool.not(sn)}, fl}
 
 # a new picture in a slot: its cover goes (it was drawn on the old one)
 def s.img(s: S, is_r: Bool, +i: Img) -> S:
   match s is_r:
-    case S{st, rf, cv, br, bc, sd, pn, lv, md, bz, no, tl} True{}:
-      S{st, i, cv, [], bc, sd, 0, [], md, "", "", tl}
-    case S{st, rf, cv, br, bc, sd, pn, lv, md, bz, no, tl} False{}:
-      S{st, rf, i, br, [], sd, 0, [], md, "", "", tl}
+    case S{st, rf, cv, br, bc, sd, pn, lv, md, bz, no, tl, fl} True{}:
+      S{st, i, cv, [], bc, sd, 0, [], md, "", "", tl, fl}
+    case S{st, rf, cv, br, bc, sd, pn, lv, md, bz, no, tl, fl} False{}:
+      S{st, rf, i, br, [], sd, 0, [], md, "", "", tl, fl}
 
-def on.img.kind(s: S, +slot: String, busy: Bool, fail: Bool, +a: String, +b: String, +c: String) -> S:
+# the default canvas's corners (web/default/can.jpg, 1800 × 2400: the
+# canvas's outline as photographed, read off the picture), or, for any
+# other photo, the whole photo's (straightening then changes nothing)
+def corners.of(+i: Img, preset: Bool) -> List<&2, B.P>:
+  match preset:
+    case True{}:
+      [B.P{92, 104}, B.P{1752, 101}, B.P{1757, 2210}, B.P{50, 2185}]
+    case False{}:
+      F.corners.all(img.w(i), img.h(i))
+
+# a new photo of the canvas: its corners as above; the canvas straightened
+# before, and its cover, go
+def s.raw(s: S, +i: Img, preset: Bool) -> S:
+  match s:
+    case S{st, rf, cv, br, bc, sd, pn, lv, md, bz, no, tl, Fl{raw, qd, gb, g0, c0, cw, ch, ft}}:
+      S{st, rf, img.none(), br, [], sd, 0, [], md, "", "", tl, Fl{i, corners.of(i, preset), 0, g0, c0, cw, ch, None{}}}
+
+def s.img.raw(is_raw: Bool, s: S, +slot: String, +i: Img, preset: Bool) -> S:
+  match is_raw:
+    case True{}:
+      s.raw(s, i, preset)
+    case False{}:
+      s.img(s, String.eq(slot, "ref"), i)
+
+def s.img.slot(s: S, +slot: String, +i: Img, preset: Bool) -> S:
+  s.img.raw(String.eq(slot, "raw"), s, slot, i, preset)
+
+def on.img.kind(s: S, +slot: String, busy: Bool, fail: Bool, +a: String, +b: String, +c: String, +d: String) -> S:
   match busy fail:
     case True{} _:
       s.busy(s, slot)
     case False{} True{}:
       s.note(s.busy(s, ""), "That picture could not be read. Try another one.")
     case False{} False{}:
-      s.img(s, String.eq(slot, "ref"), Img{c, u32.of(a), u32.of(b)})
+      s.img.slot(s, slot, Img{c, u32.of(a), u32.of(b)}, String.eq(d, "preset"))
 
-# "ref 800 600 blob:..." / "ref busy" / "ref fail"
-def on.img.parts(s: S, +slot: String, +a: String, +b: String, +c: String) -> S:
-  on.img.kind(s, slot, String.eq(a, "busy"), String.eq(a, "fail"), a, b, c)
+# "ref 800 600 blob:..." / "ref busy" / "ref fail"; slots ref, raw (the
+# canvas as photographed; "preset" after it: the default picture) and can
+# (the canvas straightened)
+def on.img.parts(s: S, +slot: String, +a: String, +b: String, +c: String, +d: String) -> S:
+  on.img.kind(s, slot, String.eq(a, "busy"), String.eq(a, "fail"), a, b, c, d)
 
 def on.img.go(s: S, +xs: List<&2, String>) -> S:
-  on.img.parts(s, nth(xs, 0n), nth(xs, 1n), nth(xs, 2n), nth(xs, 3n))
+  on.img.parts(s, nth(xs, 0n), nth(xs, 1n), nth(xs, 2n), nth(xs, 3n), nth(xs, 4n))
 
 def on.img(s: S, +v: String) -> S:
   on.img.go(s, String.split(v, Chr{32}))
@@ -209,33 +265,137 @@ def ptr.side(+hit: Bool, +side: U32, +x: F32, +y: F32, +box: F32, +i: Img) -> Pt
 
 # the pointer's fields (Listen "down" and "move"): the target (found, slot,
 # tag, id), the offset (x, y), then each picture's box (found, top, bottom,
-# height, width, hidden): the reference's, the canvas's
-def ptr.of(+rf: Img, +cv: Img, +fs: List<&2, String>) -> Ptr:
-  ptr.side(Bool.and(String.eq(nth(fs, 0n), "1"), String.eq(nth(fs, 2n), "IMG")), Bool.pick(U32, String.eq(nth(fs, 1n), "ref"), 0, 1), f32.of(nth(fs, 4n)), f32.of(nth(fs, 5n)), Bool.pick(F32, String.eq(nth(fs, 1n), "ref"), f32.of(nth(fs, 10n)), f32.of(nth(fs, 16n))), Bool.pick(Img, String.eq(nth(fs, 1n), "ref"), rf, cv))
+# height, width, hidden): the reference's, the canvas's, the canvas's photo
+# as taken (side 2: its corners are marked on it)
+def ptr.slot(+slot: String, +fs: List<&2, String>, +rf: Img, +cv: Img, +rw: Img, +is_ref: Bool, +is_raw: Bool) -> Ptr:
+  ptr.side(Bool.and(String.eq(nth(fs, 0n), "1"), String.eq(nth(fs, 2n), "IMG")), Bool.pick(U32, is_ref, 0, Bool.pick(U32, is_raw, 2, 1)), f32.of(nth(fs, 4n)), f32.of(nth(fs, 5n)), f32.of(nth(fs, Bool.pick(Nat, is_ref, 10n, Bool.pick(Nat, is_raw, 22n, 16n)))), Bool.pick(Img, is_ref, rf, Bool.pick(Img, is_raw, rw, cv)))
+
+def ptr.of(+rf: Img, +cv: Img, +rw: Img, +fs: List<&2, String>) -> Ptr:
+  ptr.slot(nth(fs, 1n), fs, rf, cv, rw, String.eq(nth(fs, 1n), "ref"), String.eq(nth(fs, 1n), "raw"))
 
 def ptr.qs() -> List<&2, W.Query>:
-  [W.QTarget{"[data-pane]", "data-pane"}, W.QEvent{"offsetX"}, W.QEvent{"offsetY"}, W.QBox{"#photo-ref"}, W.QBox{"#photo-can"}]
+  [W.QTarget{"[data-pane]", "data-pane"}, W.QEvent{"offsetX"}, W.QEvent{"offsetY"}, W.QBox{"#photo-ref"}, W.QBox{"#photo-can"}, W.QBox{"#photo-raw"}]
+
+def fl.raw(+f: Fl) -> Img:
+  match f:
+    case Fl{raw, qd, gb, g0, c0, cw, ch, ft}:
+      raw
+
+def fl.qd(+f: Fl) -> List<&2, B.P>:
+  match f:
+    case Fl{raw, qd, gb, g0, c0, cw, ch, ft}:
+      qd
+
+def fl.grab(+f: Fl) -> U32:
+  match f:
+    case Fl{raw, qd, gb, g0, c0, cw, ch, ft}:
+      gb
+
+# Corners (step 2)
+# ----------------
+#
+# A finger down near a corner (within a fifth of the photo's shorter side,
+# the nearest) takes it; as the finger moves the corner moves with it, as
+# far and the same way (so the finger need not cover it), within the photo.
+
+def u32.dist(+a: U32, +b: U32) -> U32:
+  Bool.pick(U32, U32.is_lt(a, b), U32.sub(b, a), U32.sub(a, b))
+
+def d1(+p: B.P, +q: B.P) -> U32:
+  match p q:
+    case B.P{+x, +y} B.P{+u, +v}:
+      (u32.dist(x, u) + u32.dist(y, v) : U32)
+
+# the place (1..4) of the corner nearest p, under reach; 0: none
+def near.go(qs: List<&2, B.P>, +p: B.P, +i: U32, +bi: U32, +bd: U32) -> U32:
+  match qs:
+    case Nil{}:
+      bi
+    case Con{+q, t}:
+      near.go(t, p, (i + 1 : U32), Bool.pick(U32, U32.is_lt(d1(p, q), bd), i, bi), U32.min(d1(p, q), bd))
+
+def reach(+i: Img) -> U32:
+  U32.div(U32.min(img.w(i), img.h(i)), 5)
+
+def nth.p(xs: List<&2, B.P>, +k: U32) -> B.P:
+  Maybe.default(&2, B.P, List.get(&2, B.P, xs, U32.to_nat(k)), B.P{0, 0})
+
+# xs with its k-th (from 0) put to v
+def list.set(+xs: List<&2, B.P>, +k: U32, +v: B.P) -> List<&2, B.P>:
+  List.append(&2, B.P, List.take(&2, B.P, xs, U32.to_nat(k)), v <> List.drop(&2, B.P, xs, Nat.add(U32.to_nat(k), 1n)))
+
+def corner.take.if(none: Bool, +k: U32, s: S, +p: B.P) -> S & W.Next:
+  match none s:
+    case True{} t:
+      (t, W.Keep{[]})
+    case False{} S{st, rf, cv, br, bc, sd, pn, lv, md, bz, no, tl, Fl{raw, +qd, gb, g0, c0, cw, ch, ft}}:
+      (S{st, rf, cv, br, bc, sd, pn, lv, md, bz, no, tl, Fl{raw, qd, k, p, nth.p(qd, U32.sub(k, 1)), cw, ch, ft}}, W.Draw{[W.Prevent{}]})
+
+def corner.take(+k: U32, s: S, +p: B.P) -> S & W.Next:
+  corner.take.if(U32.is_eq(k, 0), k, s, p)
+
+def corner.down(ok: Bool, s: S, +p: B.P) -> S & W.Next:
+  match ok s:
+    case False{} t:
+      (t, W.Keep{[]})
+    case True{} S{st, rf, cv, br, bc, sd, pn, lv, md, bz, no, tl, +fl}:
+      corner.take(near.go(fl.qd(fl), p, 1, 0, reach(fl.raw(fl))), S{st, rf, cv, br, bc, sd, pn, lv, md, bz, no, tl, fl}, p)
+
+# c + (p − g), within 0..lim
+def shift(+c: U32, +p: U32, +g: U32, +lim: U32) -> U32:
+  U32.min(Bool.pick(U32, U32.is_lt(U32.add(c, p), g), 0, U32.sub(U32.add(c, p), g)), lim)
+
+def corner.to(+c: B.P, +p: B.P, +g: B.P, +i: Img) -> B.P:
+  match c p g:
+    case B.P{cx, cy} B.P{px, py} B.P{gx, gy}:
+      B.P{shift(cx, px, gx, img.w(i)), shift(cy, py, gy, img.h(i))}
+
+def corner.move(ok: Bool, s: S, +p: B.P) -> S & W.Next:
+  match ok s:
+    case False{} t:
+      (t, W.Keep{[]})
+    case True{} S{st, rf, cv, br, bc, sd, pn, lv, md, bz, no, tl, Fl{+raw, qd, +gb, +g0, +c0, cw, ch, ft}}:
+      (S{st, rf, cv, br, bc, sd, pn, lv, md, bz, no, tl, Fl{raw, list.set(qd, U32.sub(gb, 1), corner.to(c0, p, g0, raw)), gb, g0, c0, cw, ch, ft}}, W.Draw{[]})
+
+def corner.ptr(s: S, +q: Ptr, down: Bool) -> S & W.Next:
+  match q down:
+    case Ptr{ok, +side, +p} True{}:
+      corner.down(Bool.and(ok, U32.is_eq(side, 2)), s, p)
+    case Ptr{ok, +side, +p} False{}:
+      corner.move(Bool.and(ok, U32.is_eq(side, 2)), s, p)
+
+# the finger lifts: no corner is held
+def corner.drop(s: S) -> S:
+  match s:
+    case S{st, rf, cv, br, bc, sd, pn, lv, md, bz, no, tl, Fl{raw, qd, gb, g0, c0, cw, ch, ft}}:
+      S{st, rf, cv, br, bc, sd, pn, lv, md, bz, no, tl, Fl{raw, qd, 0, g0, c0, cw, ch, ft}}
 
 # a loop or a stroke starts (on the outline step, on a picture)
 def down.go(ok: Bool, s: S, +side: U32, +p: B.P) -> S & W.Next:
   match ok s:
     case False{} t:
       (t, W.Keep{[]})
-    case True{} S{st, rf, cv, br, bc, sd, pn, lv, md, bz, no, tl}:
-      (S{st, rf, cv, br, bc, side, (side + 1 : U32), [p], md, bz, no, tl}, W.Draw{[W.Prevent{}]})
+    case True{} S{st, rf, cv, br, bc, sd, pn, lv, md, bz, no, tl, fl}:
+      (S{st, rf, cv, br, bc, side, (side + 1 : U32), [p], md, bz, no, tl, fl}, W.Draw{[W.Prevent{}]})
 
 def on.down.at(s: S, +q: Ptr) -> S & W.Next:
   match s q:
-    case S{+st, rf, cv, br, bc, sd, pn, lv, md, bz, no, tl} Ptr{ok, +side, p}:
-      down.go(Bool.and(ok, U32.is_eq(st, 3)), S{st, rf, cv, br, bc, sd, pn, lv, md, bz, no, tl}, side, p)
+    case S{+st, rf, cv, br, bc, sd, pn, lv, md, bz, no, tl, fl} Ptr{ok, +side, p}:
+      down.go(Bool.and(ok, U32.is_eq(st, 3)), S{st, rf, cv, br, bc, sd, pn, lv, md, bz, no, tl, fl}, side, p)
+
+# on step 2 a finger down takes a corner; on step 3 it starts a loop or a
+# stroke
+def on.down.step(corners: Bool, s: S, +q: Ptr) -> S & W.Next:
+  match corners:
+    case True{}:
+      corner.ptr(s, q, True{})
+    case False{}:
+      on.down.at(s, q)
 
 def on.down(s: S, +v: String) -> S & W.Next:
   match s:
-    case S{st, +rf, +cv, br, bc, sd, pn, lv, md, bz, no, tl}:
-      on.down.at(S{st, rf, cv, br, bc, sd, pn, lv, md, bz, no, tl}, ptr.of(rf, cv, W.fields(v)))
-
-def u32.dist(+a: U32, +b: U32) -> U32:
-  Bool.pick(U32, U32.is_lt(a, b), U32.sub(b, a), U32.sub(a, b))
+    case S{+st, +rf, +cv, br, bc, sd, pn, lv, md, bz, no, tl, +fl}:
+      on.down.step(U32.is_eq(st, 2), S{st, rf, cv, br, bc, sd, pn, lv, md, bz, no, tl, fl}, ptr.of(rf, cv, fl.raw(fl), W.fields(v)))
 
 # a point is kept when it is far enough from the last: |dx| + |dy| ≥ gap
 def far.from(+p: B.P, +q: B.P, +gap: U32) -> Bool:
@@ -254,8 +414,8 @@ def move.go(ok: Bool, s: S, +p: B.P) -> S & W.Next:
   match ok s:
     case False{} t:
       (t, W.Keep{[]})
-    case True{} S{st, rf, cv, br, bc, sd, pn, lv, md, bz, no, tl}:
-      (S{st, rf, cv, br, bc, sd, pn, p <> lv, md, bz, no, tl}, W.Draw{[]})
+    case True{} S{st, rf, cv, br, bc, sd, pn, lv, md, bz, no, tl, fl}:
+      (S{st, rf, cv, br, bc, sd, pn, p <> lv, md, bz, no, tl, fl}, W.Draw{[]})
 
 # a loop: a point every 1/150 of the picture's width (at least 2 pixels); a
 # stroke: every third of the brush's radius (Blob.bend fills between)
@@ -264,21 +424,29 @@ def move.gap(+t: T, +i: Img) -> U32:
 
 def on.move.at(s: S, +q: Ptr) -> S & W.Next:
   match s q:
-    case S{st, +rf, +cv, br, bc, sd, +pn, +lv, md, bz, no, +tl} Ptr{ok, +side, +p}:
-      move.go(Bool.and(Bool.and(ok, U32.is_eq(pn, (side + 1 : U32))), far(p, lv, move.gap(tl, Bool.pick(Img, is_ref(side), rf, cv)))), S{st, rf, cv, br, bc, sd, pn, lv, md, bz, no, tl}, p)
+    case S{st, +rf, +cv, br, bc, sd, +pn, +lv, md, bz, no, +tl, fl} Ptr{ok, +side, +p}:
+      move.go(Bool.and(Bool.and(ok, U32.is_eq(pn, (side + 1 : U32))), far(p, lv, move.gap(tl, Bool.pick(Img, is_ref(side), rf, cv)))), S{st, rf, cv, br, bc, sd, pn, lv, md, bz, no, tl, fl}, p)
+
+# (no loop being drawn: a corner may be held)
+def on.move.corner(held: Bool, s: S, +v: String) -> S & W.Next:
+  match held s:
+    case False{} t:
+      (t, W.Keep{[]})
+    case True{} S{st, +rf, +cv, br, bc, sd, pn, lv, md, bz, no, tl, +fl}:
+      corner.ptr(S{st, rf, cv, br, bc, sd, pn, lv, md, bz, no, tl, fl}, ptr.of(rf, cv, fl.raw(fl), W.fields(v)), False{})
 
 def on.move.if(idle: Bool, s: S, +v: String) -> S & W.Next:
   match idle s:
-    case True{} t:
-      (t, W.Keep{[]})
-    case False{} S{st, +rf, +cv, br, bc, sd, pn, lv, md, bz, no, tl}:
-      on.move.at(S{st, rf, cv, br, bc, sd, pn, lv, md, bz, no, tl}, ptr.of(rf, cv, W.fields(v)))
+    case True{} S{st, rf, cv, br, bc, sd, pn, lv, md, bz, no, tl, +fl}:
+      on.move.corner(U32.is_ne(fl.grab(fl), 0), S{st, rf, cv, br, bc, sd, pn, lv, md, bz, no, tl, fl}, v)
+    case False{} S{st, +rf, +cv, br, bc, sd, pn, lv, md, bz, no, tl, +fl}:
+      on.move.at(S{st, rf, cv, br, bc, sd, pn, lv, md, bz, no, tl, fl}, ptr.of(rf, cv, fl.raw(fl), W.fields(v)))
 
-# (no loop being drawn: nothing to read)
+# (no loop being drawn, no corner held: nothing to read)
 def on.move(s: S, +v: String) -> S & W.Next:
   match s:
-    case S{st, rf, cv, br, bc, sd, +pn, lv, md, bz, no, tl}:
-      on.move.if(U32.is_eq(pn, 0), S{st, rf, cv, br, bc, sd, pn, lv, md, bz, no, tl}, v)
+    case S{st, rf, cv, br, bc, sd, +pn, lv, md, bz, no, tl, fl}:
+      on.move.if(U32.is_eq(pn, 0), S{st, rf, cv, br, bc, sd, pn, lv, md, bz, no, tl, fl}, v)
 
 # a loop with area under 1/400 of the picture's is a slip, not a loop
 def big(+lv: List<&2, B.P>, +i: Img) -> Bool:
@@ -307,35 +475,35 @@ def snap.fx(on: Bool, +side: U32, +i: Img, +lv: List<&2, B.P>) -> List<&2, W.Eff
 # a loop ends: kept (if not a slip), and sent to be snapped
 def up.loop(keep: Bool, s: S) -> S & W.Next:
   match keep s:
-    case False{} S{st, rf, cv, br, bc, sd, pn, lv, md, bz, no, tl}:
-      (S{st, rf, cv, br, bc, sd, 0, [], md, bz, "That loop was too small. Draw round the whole subject and lift your finger to close it.", tl}, W.Draw{[]})
-    case True{} S{st, +rf, +cv, +br, +bc, +sd, pn, +lv, md, bz, no, +tl}:
-      (S{st, rf, cv, side.put(sd, B.Loop{lv}, br, is_ref(sd)), side.put(sd, B.Loop{lv}, bc, Bool.not(is_ref(sd))), sd, 0, [], md, bz, up.say(sd, (ops.n(Bool.pick(List<&2, B.Op>, is_ref(sd), br, bc)) + 1 : U32)), tl}, W.Draw{snap.fx(t.snap(tl), sd, Bool.pick(Img, is_ref(sd), rf, cv), lv)})
+    case False{} S{st, rf, cv, br, bc, sd, pn, lv, md, bz, no, tl, fl}:
+      (S{st, rf, cv, br, bc, sd, 0, [], md, bz, "That loop was too small. Draw round the whole subject and lift your finger to close it.", tl, fl}, W.Draw{[]})
+    case True{} S{st, +rf, +cv, +br, +bc, +sd, pn, +lv, md, bz, no, +tl, fl}:
+      (S{st, rf, cv, side.put(sd, B.Loop{lv}, br, is_ref(sd)), side.put(sd, B.Loop{lv}, bc, Bool.not(is_ref(sd))), sd, 0, [], md, bz, up.say(sd, (ops.n(Bool.pick(List<&2, B.Op>, is_ref(sd), br, bc)) + 1 : U32)), tl, fl}, W.Draw{snap.fx(t.snap(tl), sd, Bool.pick(Img, is_ref(sd), rf, cv), lv)})
 
 # a stroke ends: kept as it is
 def up.brush(s: S) -> S & W.Next:
   match s:
-    case S{st, +rf, +cv, +br, +bc, +sd, pn, +lv, md, bz, no, +tl}:
-      (S{st, rf, cv, side.put(sd, B.Brush{U32.is_eq(t.tool(tl), 1), rad(tl, Bool.pick(Img, is_ref(sd), rf, cv)), lv}, br, is_ref(sd)), side.put(sd, B.Brush{U32.is_eq(t.tool(tl), 1), rad(tl, Bool.pick(Img, is_ref(sd), rf, cv)), lv}, bc, Bool.not(is_ref(sd))), sd, 0, [], md, bz, "", tl}, W.Draw{[]})
+    case S{st, +rf, +cv, +br, +bc, +sd, pn, +lv, md, bz, no, +tl, fl}:
+      (S{st, rf, cv, side.put(sd, B.Brush{U32.is_eq(t.tool(tl), 1), rad(tl, Bool.pick(Img, is_ref(sd), rf, cv)), lv}, br, is_ref(sd)), side.put(sd, B.Brush{U32.is_eq(t.tool(tl), 1), rad(tl, Bool.pick(Img, is_ref(sd), rf, cv)), lv}, bc, Bool.not(is_ref(sd))), sd, 0, [], md, bz, "", tl, fl}, W.Draw{[]})
 
 def up.kind(loop: Bool, s: S) -> S & W.Next:
   match loop s:
-    case True{} S{st, +rf, +cv, br, bc, +sd, pn, +lv, md, bz, no, tl}:
-      up.loop(big(lv, Bool.pick(Img, is_ref(sd), rf, cv)), S{st, rf, cv, br, bc, sd, pn, lv, md, bz, no, tl})
+    case True{} S{st, +rf, +cv, br, bc, +sd, pn, +lv, md, bz, no, tl, fl}:
+      up.loop(big(lv, Bool.pick(Img, is_ref(sd), rf, cv)), S{st, rf, cv, br, bc, sd, pn, lv, md, bz, no, tl, fl})
     case False{} t:
       up.brush(t)
 
 def on.up.if(idle: Bool, s: S) -> S & W.Next:
   match idle s:
     case True{} t:
-      (t, W.Keep{[]})
-    case False{} S{st, rf, cv, br, bc, sd, pn, lv, md, bz, no, +tl}:
-      up.kind(U32.is_eq(t.tool(tl), 0), S{st, rf, cv, br, bc, sd, pn, lv, md, bz, no, tl})
+      (corner.drop(t), W.Keep{[]})
+    case False{} S{st, rf, cv, br, bc, sd, pn, lv, md, bz, no, +tl, fl}:
+      up.kind(U32.is_eq(t.tool(tl), 0), S{st, rf, cv, br, bc, sd, pn, lv, md, bz, no, tl, fl})
 
 def on.up(s: S) -> S & W.Next:
   match s:
-    case S{st, rf, cv, br, bc, sd, +pn, lv, md, bz, no, tl}:
-      on.up.if(U32.is_eq(pn, 0), S{st, rf, cv, br, bc, sd, pn, lv, md, bz, no, tl})
+    case S{st, rf, cv, br, bc, sd, +pn, lv, md, bz, no, tl, fl}:
+      on.up.if(U32.is_eq(pn, 0), S{st, rf, cv, br, bc, sd, pn, lv, md, bz, no, tl, fl})
 
 # The host's answer: "ref …" or "can …", the colours read. The side's last
 # loop (the one just drawn: the answer comes straight back) moves onto the
@@ -363,10 +531,10 @@ def snap.last(rs: List<&2, B.Op>, +i: Img, +d: String) -> List<&2, B.Op>:
 
 def on.snap.side(is_r: Bool, s: S, +d: String) -> S:
   match is_r s:
-    case True{} S{st, +rf, cv, br, bc, sd, pn, lv, md, bz, no, tl}:
-      S{st, rf, cv, snap.last(List.reverse(&2, B.Op, br), rf, d), bc, sd, pn, lv, md, bz, no, tl}
-    case False{} S{st, rf, +cv, br, bc, sd, pn, lv, md, bz, no, tl}:
-      S{st, rf, cv, br, snap.last(List.reverse(&2, B.Op, bc), cv, d), sd, pn, lv, md, bz, no, tl}
+    case True{} S{st, +rf, cv, br, bc, sd, pn, lv, md, bz, no, tl, fl}:
+      S{st, rf, cv, snap.last(List.reverse(&2, B.Op, br), rf, d), bc, sd, pn, lv, md, bz, no, tl, fl}
+    case False{} S{st, rf, +cv, br, bc, sd, pn, lv, md, bz, no, tl, fl}:
+      S{st, rf, cv, br, snap.last(List.reverse(&2, B.Op, bc), cv, d), sd, pn, lv, md, bz, no, tl, fl}
 
 def on.snap(s: S, +v: String) -> S:
   on.snap.side(String.eq(String.take(v, 3n), "ref"), s, String.drop(v, 4n))
@@ -377,13 +545,67 @@ def drop.last(os: List<&2, B.Op>) -> List<&2, B.Op>:
 # Undo: the side's last loop or stroke; Clear: all of the side's
 def on.undo(s: S) -> S:
   match s:
-    case S{st, rf, cv, br, bc, +sd, pn, lv, md, bz, no, tl}:
-      S{st, rf, cv, Bool.pick(List<&2, B.Op>, is_ref(sd), drop.last(br), br), Bool.pick(List<&2, B.Op>, is_ref(sd), bc, drop.last(bc)), sd, 0, [], md, bz, "", tl}
+    case S{st, rf, cv, br, bc, +sd, pn, lv, md, bz, no, tl, fl}:
+      S{st, rf, cv, Bool.pick(List<&2, B.Op>, is_ref(sd), drop.last(br), br), Bool.pick(List<&2, B.Op>, is_ref(sd), bc, drop.last(bc)), sd, 0, [], md, bz, "", tl, fl}
 
 def on.clear(s: S) -> S:
   match s:
-    case S{st, rf, cv, br, bc, +sd, pn, lv, md, bz, no, tl}:
-      S{st, rf, cv, Bool.pick(List<&2, B.Op>, is_ref(sd), [], br), Bool.pick(List<&2, B.Op>, is_ref(sd), bc, []), sd, 0, [], md, bz, "The " ++ side.name(sd) ++ "'s outline is cleared.", tl}
+    case S{st, rf, cv, br, bc, +sd, pn, lv, md, bz, no, tl, fl}:
+      S{st, rf, cv, Bool.pick(List<&2, B.Op>, is_ref(sd), [], br), Bool.pick(List<&2, B.Op>, is_ref(sd), bc, []), sd, 0, [], md, bz, "The " ++ side.name(sd) ++ "'s outline is cleared.", tl, fl}
+
+# Straightening (step 2)
+# ----------------------
+
+# the canvas's width over its height, as typed (0: not given)
+def size.k(+cw: String, +ch: String) -> F32:
+  Bool.pick(F32, Bool.and(F32.is_gt(f32.of(cw), 0.0), F32.is_gt(f32.of(ch), 0.0)), F32.div(f32.of(cw), F32.max(f32.of(ch), 0.000001)), 0.0)
+
+def fl.k(+f: Fl) -> F32:
+  match f:
+    case Fl{raw, qd, gb, g0, c0, cw, ch, ft}:
+      size.k(cw, ch)
+
+# the corners, the photo and the size typed: the straightening (none if the
+# corners do not make a four-sided shape)
+def fl.flat(+f: Fl) -> Maybe<&2, F.Flat>:
+  match f:
+    case Fl{+raw, qd, gb, g0, c0, +cw, +ch, ft}:
+      F.flat(qd, img.w(raw), img.h(raw), size.k(cw, ch))
+
+# what the host's warp is asked: "same" (the corners are the whole photo's
+# and no size was typed: nothing to redraw), else the rectangle's size and
+# the map; "" for no straightening
+def warp.arg(+f: Fl, m: Maybe<&2, F.Flat>) -> String:
+  match m:
+    case None{}:
+      ""
+    case Some{+x}:
+      Bool.pick(String, Bool.and(F.is.all(fl.qd(f), img.w(fl.raw(f)), img.h(fl.raw(f))), F32.is_eq(fl.k(f), 0.0)), "same", F.flat.ask(x))
+
+def on.flat.if(bad: Bool, s: S, +arg: String) -> S & W.Next:
+  match bad:
+    case True{}:
+      (s.note(s, "Those corners don't make a four-sided shape. Put each dot on one corner of the canvas."), W.Draw{[]})
+    case False{}:
+      (s.busy(s, "can"), W.Draw{[W.Host{"warp", "warp", arg}]})
+
+def on.flat.arg(s: S, +arg: String) -> S & W.Next:
+  on.flat.if(String.eq(arg, ""), s, arg)
+
+# Straighten: the host draws the photo again through the corners; its
+# answer comes as the picture for "can"
+def on.flat(s: S) -> S & W.Next:
+  match s:
+    case S{st, rf, cv, br, bc, sd, pn, lv, md, bz, no, tl, +fl}:
+      on.flat.arg(S{st, rf, cv, br, bc, sd, pn, lv, md, bz, no, tl, fl}, warp.arg(fl, fl.flat(fl)))
+
+# the canvas's size as typed: its width (w) or its height
+def s.csize(s: S, w: Bool, +v: String) -> S:
+  match s w:
+    case S{st, rf, cv, br, bc, sd, pn, lv, md, bz, no, tl, Fl{raw, qd, gb, g0, c0, cw, ch, ft}} True{}:
+      S{st, rf, cv, br, bc, sd, pn, lv, md, bz, no, tl, Fl{raw, qd, gb, g0, c0, v, ch, ft}}
+    case S{st, rf, cv, br, bc, sd, pn, lv, md, bz, no, tl, Fl{raw, qd, gb, g0, c0, cw, ch, ft}} False{}:
+      S{st, rf, cv, br, bc, sd, pn, lv, md, bz, no, tl, Fl{raw, qd, gb, g0, c0, cw, v, ft}}
 
 # Inputs
 # ------
@@ -410,6 +632,10 @@ type Msg is Data:
   MSize{+v: String}
   MSnapOn{}
   MSnap{+v: String}
+  MFlat{}
+  MRecorner{}
+  MCw{+v: String}
+  MCh{+v: String}
   MOther{}
 
 # (the rest is a thunk: Bend's JavaScript is strict)
@@ -435,7 +661,11 @@ def msg.of(+tag: String, +v: String) -> Msg:
   msg.if(String.eq(tag, "undo"), MUndo{}, u =>
   msg.if(String.eq(tag, "clear"), MClear{}, u =>
   msg.if(String.eq(tag, "ghost"), MGhost{v}, u =>
-  msg.if(String.starts_with(tag, "mode:"), MMode{String.drop(tag, 5n)}, u => MOther{})))))))))))))))
+  msg.if(String.eq(tag, "flat"), MFlat{}, u =>
+  msg.if(String.eq(tag, "recorner"), MRecorner{}, u =>
+  msg.if(String.eq(tag, "cw"), MCw{v}, u =>
+  msg.if(String.eq(tag, "ch"), MCh{v}, u =>
+  msg.if(String.starts_with(tag, "mode:"), MMode{String.drop(tag, 5n)}, u => MOther{})))))))))))))))))))
 
 def apply(s: S, m: Msg) -> S & W.Next:
   match m:
@@ -469,6 +699,14 @@ def apply(s: S, m: Msg) -> S & W.Next:
       draw(s.snap(s))
     case MSnap{v}:
       draw(on.snap(s, v))
+    case MFlat{}:
+      on.flat(s)
+    case MRecorner{}:
+      draw(s.note(s.img(s, False{}, img.none()), "Moving the corners starts the canvas's outline again."))
+    case MCw{v}:
+      draw(s.csize(s, True{}, v))
+    case MCh{v}:
+      draw(s.csize(s, False{}, v))
     case MOther{}:
       (s, W.Keep{[]})
 
@@ -533,17 +771,15 @@ def live.of(+tool: U32, +r: U32, +lv: List<&2, B.P>, +sw: F32) -> String:
 def marks(+id: String, +i: Img, +os: List<&2, B.Op>, +color: String, +t: T, +lv: List<&2, B.P>, live: Bool) -> String:
   svg.open(img.w(i), img.h(i)) ++ svg.cover(id, os, color, sw.of(i), img.w(i), img.h(i), True{}) ++ Bool.pick(String, live, live.of(t.tool(t), rad(t, i), lv, sw.of(i)), "") ++ "</svg>"
 
+# the fit as SVG's matrix(a b c d e f): (x, y) ↦ (a·x + c·y + e, b·x +
+# d·y + f); here a = d = ax, b = ay, c = −ay
 def matrix(+f: B.Fit) -> String:
   match f:
-    case B.Fit{+s, bx, by}:
-      "matrix(" ++ F32.show(s) ++ " 0 0 " ++ F32.show(s) ++ " " ++ F32.show(bx) ++ " " ++ F32.show(by) ++ ")"
+    case B.Fit{+ax, +ay, bx, by, o}:
+      "matrix(" ++ F32.show(ax) ++ " " ++ F32.show(ay) ++ " " ++ F32.show(F32.sub(0.0, ay)) ++ " " ++ F32.show(ax) ++ " " ++ F32.show(bx) ++ " " ++ F32.show(by) ++ ")"
 
-def fit.s(+f: B.Fit) -> F32:
-  match f:
-    case B.Fit{s, bx, by}:
-      s
-
-# Compare: over the canvas, the reference's cover fitted (scaled, moved):
+# Compare: over the canvas, the reference's cover fitted (scaled, turned,
+# moved):
 # "outline", both outlines on the canvas, dimmed; "ghost" and "diff", the
 # reference cut to its cover (its opacity the page's --ghost), and the
 # outlines
@@ -553,7 +789,7 @@ def overlay(+ref: Img, +can: Img, +br: List<&2, B.Op>, +bc: List<&2, B.Op>, +f: 
     "<rect width='" ++ U32.show(img.w(can)) ++ "' height='" ++ U32.show(img.h(can)) ++ "' fill='#000' opacity='0.45'/>",
     "<g transform='" ++ matrix(f) ++ "'>" ++ svg.mask("cut", br) ++ "<image class='ghost' mask='url(#cut)' href='" ++ img.url(ref) ++ "' width='" ++ U32.show(img.w(ref)) ++ "' height='" ++ U32.show(img.h(ref)) ++ "'/></g>") ++
   svg.cover("o-can", bc, CAN(), sw.of(can), img.w(can), img.h(can), False{}) ++
-  "<g class='fitted' transform='" ++ matrix(f) ++ "'>" ++ svg.cover("o-ref", br, REF(), F32.div(sw.of(can), fit.s(f)), img.w(ref), img.h(ref), False{}) ++ "</g></svg>"
+  "<g class='fitted' transform='" ++ matrix(f) ++ "'>" ++ svg.cover("o-ref", br, REF(), F32.div(sw.of(can), B.fit.s(f)), img.w(ref), img.h(ref), False{}) ++ "</g></svg>"
 
 # The view
 # --------
@@ -581,8 +817,8 @@ def picker(+slot: String, cam: Bool, +cls: String, +label: String, +icon: String
 # the default picture of a slot (web/default/ref.jpg, can.jpg: the reference
 # and the canvas the page is used with most): a button the shim answers by
 # reading data-src as it would a chosen file
-def preset(+slot: String, +label: String) -> W.Html:
-  W.el("button", [W.Prop{"type", "button"}, W.cls("pick preset"), W.Prop{"data-slot", slot}, W.Prop{"data-src", "default/" ++ slot ++ ".jpg"}],
+def preset(+slot: String, +file: String, +label: String) -> W.Html:
+  W.el("button", [W.Prop{"type", "button"}, W.cls("pick preset"), W.Prop{"data-slot", slot}, W.Prop{"data-src", "default/" ++ file}],
     [W.el("span", [W.cls("ic")], [W.text("★")]),
      W.el("span", [], [W.text(label)])])
 
@@ -607,37 +843,39 @@ def head(+st: U32, +hasr: Bool, +hasc: Bool, +covered: Bool) -> W.Html:
 def note(+n: String) -> W.Html:
   W.el("p", [W.cls(Bool.pick(String, String.eq(n, ""), "note off", "note")), W.Prop{"role", "status"}], [W.text(n)])
 
-# Steps 1 and 2: a picture, taken or chosen
-def photo.empty(+slot: String, +busy: Bool, +title: String, +tip: String) -> W.Html:
+# Steps 1 and 2: a picture, taken or chosen (file: the slot's default)
+def photo.empty(+slot: String, +file: String, +busy: Bool, +title: String, +tip: String) -> W.Html:
   W.el("div", [W.cls(Bool.pick(String, busy, "drop busy", "drop"))],
     [W.el("h2", [], [W.text(title)]),
      W.el("p", [W.cls("tip")], [W.text(tip)]),
      W.el("div", [W.cls("picks")],
        [picker(slot, True{}, "primary", "Take a photo", "◉"),
         picker(slot, False{}, "", "Choose a picture", "▤"),
-        preset(slot, "Use the default")]),
+        preset(slot, file, "Use the default")]),
      W.el("p", [W.cls("wait")], [W.text("Reading the picture…")])])
 
-def photo.full(+slot: String, +i: Img, +busy: Bool, +title: String, +next: U32, +next_label: String) -> W.Html:
+# the picture, and what to do: other buttons (more), then the next step
+def photo.full(+slot: String, +file: String, +i: Img, +busy: Bool, +title: String, +dims: String, more: List<&2, W.Html>, +next: U32, +next_label: String) -> W.Html:
   W.el("div", [W.cls(Bool.pick(String, busy, "shot busy", "shot"))],
     [W.el("h2", [], [W.text(title)]),
      W.el("div", [W.cls("frame")], [W.el("img", [W.Prop{"src", img.url(i)}, W.Prop{"alt", title}], [])]),
-     W.el("p", [W.cls("dims")], [W.text(U32.show(img.w(i)) ++ " × " ++ U32.show(img.h(i)) ++ " px")]),
+     W.el("p", [W.cls("dims")], [W.text(U32.show(img.w(i)) ++ " × " ++ U32.show(img.h(i)) ++ " px" ++ dims)]),
      W.el("div", [W.cls("picks")],
+       List.append(&2, W.Html, more,
        [picker(slot, True{}, "", "Retake", "◉"),
         picker(slot, False{}, "", "Choose another", "▤"),
-        preset(slot, "Default"),
-        btn("go:" ++ U32.show(next), "primary", next_label)])])
+        preset(slot, file, "Default"),
+        btn("go:" ++ U32.show(next), "primary", next_label)]))])
 
-def photo.step.go(+slot: String, +i: Img, +busy: Bool, +title: String, +tip: String, +next: U32, +next_label: String, has: Bool) -> W.Html:
+def photo.step.go(+slot: String, +file: String, +i: Img, +busy: Bool, +title: String, +tip: String, +next: U32, +next_label: String, has: Bool) -> W.Html:
   match has:
     case False{}:
-      photo.empty(slot, busy, title, tip)
+      photo.empty(slot, file, busy, title, tip)
     case True{}:
-      photo.full(slot, i, busy, title, next, next_label)
+      photo.full(slot, file, i, busy, title, "", [], next, next_label)
 
-def photo.step(+slot: String, +i: Img, +busy: Bool, +title: String, +tip: String, +next: U32, +next_label: String) -> W.Html:
-  photo.step.go(slot, i, busy, title, tip, next, next_label, img.has(i))
+def photo.step(+slot: String, +file: String, +i: Img, +busy: Bool, +title: String, +tip: String, +next: U32, +next_label: String) -> W.Html:
+  photo.step.go(slot, file, i, busy, title, tip, next, next_label, img.has(i))
 
 # Step 3: the outlines. A picture shows whole, at most --tall high (a finger
 # on it draws, so the page cannot scroll it into view): its width is the
@@ -650,6 +888,76 @@ def pane(+slot: String, +i: Img, +on: Bool, +marks_svg: String) -> W.Html:
     [W.el("div", [W.cls("zoomer"), W.Prop{"style", "width:min(100%, calc(var(--tall) * " ++ aspect(i) ++ "))"}],
       [W.el("img", [W.Prop{"id", "photo-" ++ slot}, W.Prop{"src", img.url(i)}, W.Prop{"alt", Bool.pick(String, String.eq(slot, "ref"), "Reference", "Canvas")}, W.Prop{"draggable", "false"}], []),
        W.HRaw{"div", "", [W.cls("marks")], marks_svg}])])
+
+# Step 2: the canvas. Its photo as taken, with its corners to drag; once
+# straightened, the canvas as it will be outlined
+
+def dec(+x: F32, +k: F32) -> String:
+  F32.show(F32.div(F32.round(F32.mul(x, k)), k))
+
+# a corner: a ring (filled more while held) and a dot at its middle
+def handle(+p: B.P, +r: F32, +sw: F32, held: Bool) -> String:
+  match p:
+    case B.P{+x, +y}:
+      "<circle class='corner' cx='" ++ U32.show(x) ++ "' cy='" ++ U32.show(y) ++ "' r='" ++ F32.show(r) ++ "' fill='" ++ Bool.pick(String, held, "rgba(255,210,63,.45)", "rgba(255,210,63,.18)") ++ "' stroke='#ffd23f' stroke-width='" ++ F32.show(sw) ++ "'/><circle cx='" ++ U32.show(x) ++ "' cy='" ++ U32.show(y) ++ "' r='" ++ F32.show(sw) ++ "' fill='#ffd23f'/>"
+
+def handles(qs: List<&2, B.P>, +r: F32, +sw: F32, +k: U32, +held: U32) -> String:
+  match qs:
+    case Nil{}:
+      ""
+    case Con{+p, t}:
+      handle(p, r, sw, U32.is_eq(k, held)) ++ handles(t, r, sw, (k + 1 : U32), held)
+
+# the photo with the corners: outside them dimmed, their four sides, and
+# the corners themselves
+def corners.svg(+i: Img, +qs: List<&2, B.P>, +held: U32) -> String:
+  svg.open(img.w(i), img.h(i)) ++
+  "<path d='M0 0 H" ++ U32.show(img.w(i)) ++ " V" ++ U32.show(img.h(i)) ++ " H0 Z " ++ B.path(qs) ++ "' fill='#000' fill-opacity='0.5' fill-rule='evenodd'/>" ++
+  "<path class='quad' d='" ++ B.path(qs) ++ "' fill='none' stroke='#ffd23f' stroke-width='" ++ F32.show(F32.mul(0.6, sw.of(i))) ++ "' stroke-linejoin='round'/>" ++
+  handles(qs, F32.mul(9.0, sw.of(i)), F32.mul(0.6, sw.of(i)), 1, held) ++ "</svg>"
+
+# what the corners give: the canvas's shape, from the photo or as typed
+def seen.say(m: Maybe<&2, F.Flat>, +k: F32) -> String:
+  match m:
+    case None{}:
+      "Those corners don't make a four-sided shape: put each dot on one corner of the canvas."
+    case Some{F.Flat{w, h, mm, +seen}}:
+      Bool.pick(String, F32.is_gt(k, 0.0),
+        "It will be straightened to that size: " ++ dec(k, 100.0) ++ " times as wide as it is tall (the photo says " ++ dec(seen, 100.0) ++ ").",
+        "From the photo the canvas is " ++ dec(seen, 100.0) ++ " times as wide as it is tall. If you know its size, give it: the photo alone can be off by a little.")
+
+def size.in(+tag: String, +ph: String, +v: String) -> W.Html:
+  W.el("input", [W.Prop{"type", "number"}, W.Prop{"inputmode", "decimal"}, W.Prop{"min", "0"}, W.Prop{"step", "any"}, W.Prop{"placeholder", ph}, W.Prop{"aria-label", "The canvas's " ++ ph}, W.Prop{"data-size", tag}, W.Once{"value", v}, W.On{"input", tag}], [])
+
+def corners.view(+fl: Fl, +busy: String) -> W.Html:
+  match fl:
+    case Fl{+raw, +qd, +gb, g0, c0, +cw, +ch, ft}:
+      W.el("section", [W.cls(Bool.pick(String, String.eq(busy, ""), "pins blobs corners", "pins blobs corners busy"))],
+        [W.el("h2", [], [W.text("Your canvas: its corners")]),
+         W.el("p", [W.cls("say")], [W.text("Drag the four dots onto the canvas's corners, where the painting ends. The photo is then straightened, so the canvas is a true rectangle however the photo was taken.")]),
+         W.el("div", [W.cls("panes")], [pane("raw", raw, True{}, corners.svg(raw, qd, gb))]),
+         W.el("div", [W.cls("cm")],
+           [W.el("span", [], [W.text("The canvas's size, if you know it (any unit)")]),
+            W.el("div", [W.cls("cmrow")], [size.in("cw", "width", cw), W.el("span", [], [W.text("×")]), size.in("ch", "height", ch)]),
+            W.el("small", [W.cls("seen")], [W.text(seen.say(F.flat(qd, img.w(raw), img.h(raw), size.k(cw, ch)), size.k(cw, ch)))])]),
+         W.el("div", [W.cls("bar")],
+           [picker("raw", True{}, "", "Retake", "◉"),
+            picker("raw", False{}, "", "Choose another", "▤"),
+            preset("raw", "can.jpg", "Default"),
+            btn("flat", "primary", "Straighten →")]),
+         W.el("p", [W.cls("wait")], [W.text(Bool.pick(String, String.eq(busy, "can"), "Straightening…", "Reading the picture…"))])])
+
+def canvas.go(+cv: Img, +fl: Fl, +busy: String, has_raw: Bool, has_can: Bool) -> W.Html:
+  match has_raw has_can:
+    case False{} _:
+      photo.empty("raw", "can.jpg", String.eq(busy, "raw"), "Your canvas", "Photograph your canvas from in front, all four of its corners in the photo, in even light.")
+    case True{} False{}:
+      corners.view(fl, busy)
+    case True{} True{}:
+      photo.full("raw", "can.jpg", cv, String.eq(busy, "raw"), "Your canvas, straightened", ", straightened", [btn("recorner", "", "Move the corners")], 3, "Next: outline →")
+
+def canvas.step(+cv: Img, +fl: Fl, +busy: String) -> W.Html:
+  canvas.go(cv, fl, busy, img.has(fl.raw(fl)), img.has(cv))
 
 def tab(+side: U32, +k: U32, +label: String, +n: U32) -> W.Html:
   W.el("button", [W.Prop{"type", "button"}, W.cls(Bool.pick(String, U32.is_eq(side, k), "tab on", "tab")), W.On{"click", "side:" ++ U32.show(k)}], [W.text(label ++ Bool.pick(String, U32.is_eq(n, 0), "", " ✓"))])
@@ -704,9 +1012,13 @@ def mode.btn(+cur: String, +m: String, +label: String) -> W.Html:
 def legend(+color: String, +label: String) -> W.Html:
   W.el("span", [W.cls("key"), W.Prop{"style", "--c:" ++ color}], [W.text(label)])
 
+# the turn, in words (none under a twentieth of a degree)
+def turn.say(+f: B.Fit) -> String:
+  Bool.pick(String, F32.is_lt(F32.abs(B.fit.deg(f)), 0.05), "", ", turned " ++ dec(F32.abs(B.fit.deg(f)), 10.0) ++ "° " ++ Bool.pick(String, F32.is_gt(B.fit.deg(f), 0.0), "clockwise", "anticlockwise"))
+
 def compare.view(+rf: Img, +cv: Img, +br: List<&2, B.Op>, +bc: List<&2, B.Op>, +f: B.Fit, +mode: String) -> W.Html:
   W.el("section", [W.cls("compare")],
-    [W.el("p", [W.cls("say")], [W.text("The reference's outline, scaled to the same area as yours and centred on it. Where the two part, the proportions differ.")]),
+    [W.el("p", [W.cls("say")], [W.text("The reference's outline, scaled to the same area as yours" ++ turn.say(f) ++ " and centred on it. They share " ++ dec(F32.mul(100.0, B.fit.o(f)), 10.0) ++ "% of their area; where they part, the proportions differ.")]),
      W.el("div", [W.cls("keys")], [legend(REF(), "reference"), legend(CAN(), "your canvas")]),
      W.el("div", [W.cls("tabs")], [mode.btn(mode, "outline", "Outlines"), mode.btn(mode, "ghost", "Ghost"), mode.btn(mode, "diff", "Difference")]),
      W.el("label", [W.cls(Bool.pick(String, String.eq(mode, "outline"), "fade off", "fade"))],
@@ -726,28 +1038,35 @@ def compare.go(+rf: Img, +cv: Img, +br: List<&2, B.Op>, +bc: List<&2, B.Op>, +mo
     case Some{+f}:
       compare.view(rf, cv, br, bc, f, mode)
 
-def compare(+rf: Img, +cv: Img, +br: List<&2, B.Op>, +bc: List<&2, B.Op>, +mode: String) -> W.Html:
-  compare.go(rf, cv, br, bc, mode, B.fit(br, bc))
+def fl.ft(+f: Fl) -> Maybe<&2, B.Fit>:
+  match f:
+    case Fl{raw, qd, gb, g0, c0, cw, ch, ft}:
+      ft
 
-def body.go(+rf: Img, +cv: Img, +br: List<&2, B.Op>, +bc: List<&2, B.Op>, +side: U32, +pen: U32, +lv: List<&2, B.P>, +mode: String, +busy: String, +t: T, a: Bool, b: Bool, c: Bool) -> W.Html:
+# (the fit as made when Compare opened)
+def compare(+rf: Img, +cv: Img, +br: List<&2, B.Op>, +bc: List<&2, B.Op>, +mode: String, m: Maybe<&2, B.Fit>) -> W.Html:
+  compare.go(rf, cv, br, bc, mode, m)
+
+def body.go(+rf: Img, +cv: Img, +br: List<&2, B.Op>, +bc: List<&2, B.Op>, +side: U32, +pen: U32, +lv: List<&2, B.P>, +mode: String, +busy: String, +t: T, +fl: Fl, a: Bool, b: Bool, c: Bool) -> W.Html:
   match a b c:
     case True{} _ _:
-      photo.step("ref", rf, String.eq(busy, "ref"), "The reference", "Photograph your model or the picture you are copying, or choose one from your library.", 2, "Next: the canvas →")
+      photo.step("ref", "ref.jpg", rf, String.eq(busy, "ref"), "The reference", "Photograph your model or the picture you are copying, or choose one from your library.", 2, "Next: the canvas →")
     case False{} True{} _:
-      photo.step("can", cv, String.eq(busy, "can"), "Your canvas", "Photograph your canvas straight on, filling the frame, in even light.", 3, "Next: outline →")
+      canvas.step(cv, fl, busy)
     case False{} False{} True{}:
       outline.view(rf, cv, br, bc, side, pen, lv, t)
     case False{} False{} False{}:
-      compare(rf, cv, br, bc, mode)
+      compare(rf, cv, br, bc, mode, fl.ft(fl))
 
 def view(s: S) -> W.Html:
   match s:
-    case S{+st, +rf, +cv, +br, +bc, +side, +pen, +lv, +mode, +busy, +no, +tl}:
+    case S{+st, +rf, +cv, +br, +bc, +side, +pen, +lv, +mode, +busy, +no, +tl, +fl}:
       W.el("main", [W.cls("app s" ++ U32.show(st))],
         [head(st, img.has(rf), img.has(cv), Bool.and(U32.is_ne(ops.n(br), 0), U32.is_ne(ops.n(bc), 0))),
          note(no),
-         body.go(rf, cv, br, bc, side, pen, lv, mode, busy, tl, U32.is_eq(st, 1), U32.is_eq(st, 2), U32.is_eq(st, 3)),
+         body.go(rf, cv, br, bc, side, pen, lv, mode, busy, tl, fl, U32.is_eq(st, 1), U32.is_eq(st, 2), U32.is_eq(st, 3)),
          W.el("footer", [], [W.text("Photos stay on this device. The fit and the snapping run in Bend, here.")])])
 
 def step(s: S, i: W.Input) -> S & W.Out:
   W.app.keep.step(~S, ~update, ~view, s, i)
+

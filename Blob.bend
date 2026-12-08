@@ -9,9 +9,10 @@ import Base
 # order drawn (either way round); the last joins the first. A loop that
 # crosses itself covers what it goes round an odd number of times.
 #
-# fit: the reference's cover onto the canvas's, scaled and moved (no turn):
-# the scale makes the two areas equal, s = √(A_w / A_r), and the move takes
-# the reference's centroid to the canvas's, b = c_w − s·c_r.
+# fit: the reference's cover onto the canvas's, scaled, turned and moved: the
+# scale makes the two areas equal, s = √(A_w / A_r), the move takes the
+# reference's centroid to the canvas's, and the turn is the one under which
+# the two covers overlap most (see "The fit").
 #
 # The area and centroid of a cover are measured on ROWS scanlines across its
 # height (at each row's middle). Each row is a set of spans (sorted, apart),
@@ -291,15 +292,17 @@ def m.spans(sp: List<&2, I>, +y: F32, +acc: M) -> M:
     case Con{I{+a, +b}, t}:
       m.spans(t, y, m.put(acc, a, b, y))
 
-def row(+ps: List<&2, Pre>, +y: F32, +acc: M) -> M:
-  m.spans(row.ops(ps, y, Nil{}), y, acc)
+# A cover's rows: the first row's top (y0), a row's height (dy), and each
+# row's spans, the first row's first
+type Rows is Data:
+  Rows{+y0: F32, +dy: F32, +rs: List<&2, List<&2, I>>}
 
-def rows.go(n: Nat, +ps: List<&2, Pre>, +y0: F32, +dy: F32, +k: F32, +acc: M) -> M:
+def rows.go(n: Nat, +ps: List<&2, Pre>, +y0: F32, +dy: F32, +k: F32, acc: List<&2, List<&2, I>>) -> List<&2, List<&2, I>>:
   match n:
     case 0n:
-      acc
+      List.reverse(&2, List<&2, I>, acc)
     case 1n+j:
-      rows.go(j, ps, y0, dy, F32.add(k, 1.0), row(ps, F32.add(y0, F32.mul(F32.add(k, 0.5), dy)), acc))
+      rows.go(j, ps, y0, dy, F32.add(k, 1.0), row.ops(ps, F32.add(y0, F32.mul(F32.add(k, 0.5), dy)), Nil{}) <> acc)
 
 # the cover's top and bottom rows (what is taken away does not widen them)
 type Span is Data:
@@ -341,6 +344,24 @@ def span.ops(os: List<&2, Op>, +acc: Span) -> Span:
 def ROWS() -> Nat:
   400n
 
+def rows.dy(+ps: List<&2, Pre>, +y0: F32, +dy: F32) -> Rows:
+  Rows{y0, dy, rows.go(ROWS(), ps, y0, dy, 0.0, Nil{})}
+
+def rows.span(+ps: List<&2, Pre>, +s: Span) -> Rows:
+  match s:
+    case Span{+lo, +hi}:
+      rows.dy(ps, U32.to_f32(lo), F32.div(F32.max(F32.sub(U32.to_f32(hi), U32.to_f32(lo)), 0.0), F32.from_nat(ROWS())))
+
+def rows(+os: List<&2, Op>) -> Rows:
+  rows.span(pres(os), span.ops(os, Span{4294967295, 0}))
+
+def m.rows(rs: List<&2, List<&2, I>>, +y0: F32, +dy: F32, +k: F32, +acc: M) -> M:
+  match rs:
+    case Nil{}:
+      acc
+    case Con{sp, t}:
+      m.rows(t, y0, dy, F32.add(k, 1.0), m.spans(sp, F32.add(y0, F32.mul(F32.add(k, 0.5), dy)), acc))
+
 # a cover's area (square pixels) and centroid; area 0: nothing covered
 type Cov is Data:
   Cov{+area: F32, +cx: F32, +cy: F32}
@@ -350,44 +371,319 @@ def cov.of(+dy: F32, +acc: M) -> Cov:
     case M{+m, mx, my}:
       Cov{F32.mul(m, dy), F32.div(mx, F32.max(m, 0.000001)), F32.div(my, F32.max(m, 0.000001))}
 
-def cover.dy(+ps: List<&2, Pre>, +y0: F32, +dy: F32) -> Cov:
-  cov.of(dy, rows.go(ROWS(), ps, y0, dy, 0.0, M{0.0, 0.0, 0.0}))
-
-def cover.span(+ps: List<&2, Pre>, +s: Span) -> Cov:
-  match s:
-    case Span{+lo, +hi}:
-      cover.dy(ps, U32.to_f32(lo), F32.div(F32.max(F32.sub(U32.to_f32(hi), U32.to_f32(lo)), 0.0), F32.from_nat(ROWS())))
+def cov.rows(+r: Rows) -> Cov:
+  match r:
+    case Rows{+y0, +dy, rs}:
+      cov.of(dy, m.rows(rs, y0, dy, 0.0, M{0.0, 0.0, 0.0}))
 
 def cover(+os: List<&2, Op>) -> Cov:
-  cover.span(pres(os), span.ops(os, Span{4294967295, 0}))
+  cov.rows(rows(os))
 
 def cov.area(+c: Cov) -> F32:
   match c:
     case Cov{a, x, y}:
       a
 
-# the fit: canvas point = s·(reference point) + (bx, by)
+# The fit
+# -------
+#
+# canvas point = a·(reference point) + b, a and b complex: a = (ax, ay) =
+# s·(cos t, sin t) scales by s and turns by t (y is down: t > 0 turns
+# clockwise on the screen), b = (bx, by) moves. o: the share of the canvas's
+# cover that the fitted reference's covers (1: the same shape).
+#
+# The scale makes the areas equal, s = √(A_w / A_r), and the move takes the
+# reference's centroid onto the canvas's (whatever the turn: the centroid
+# turns with the cover). The turn is the one, within TMAX either way, under
+# which the two covers overlap most: what is left over is the proportions'
+# error. Searched: every TSTEP from 0 outwards (a tie keeps the smaller
+# turn), then by golden section within TSTEP of the best; a turn pays a
+# little (TFEE of the area a radian), so where turning changes nothing (a
+# disc) none is made.
 type Fit is Data:
-  Fit{+s: F32, +bx: F32, +by: F32}
+  Fit{+ax: F32, +ay: F32, +bx: F32, +by: F32, +o: F32}
 
-def fit.by(+s: F32, +r: Cov, +w: Cov) -> Fit:
+def fit.s(+f: Fit) -> F32:
+  match f:
+    case Fit{ax, ay, bx, by, o}:
+      F32.hypot(ax, ay)
+
+# the turn, in degrees
+def fit.deg(+f: Fit) -> F32:
+  match f:
+    case Fit{ax, ay, bx, by, o}:
+      F32.div(F32.mul(F32.atan2(ay, ax), 180.0), F32.pi())
+
+def fit.o(+f: Fit) -> F32:
+  match f:
+    case Fit{ax, ay, bx, by, o}:
+      o
+
+# a point of the reference, where the fit puts it on the canvas
+def q.fit(+f: Fit, +q: Q) -> Q:
+  match f q:
+    case Fit{+ax, +ay, +bx, +by, o} Q{+x, +y}:
+      Q{F32.add(F32.sub(F32.mul(ax, x), F32.mul(ay, y)), bx), F32.add(F32.add(F32.mul(ay, x), F32.mul(ax, y)), by)}
+
+def qs.fit(+f: Fit, ps: List<&2, P>) -> List<&2, Q>:
+  match ps:
+    case Nil{}:
+      Nil{}
+    case Con{+p, t}:
+      q.fit(f, q.of(p)) <> qs.fit(f, t)
+
+def edge.q(+a: Q, +b: Q) -> E:
+  match a b:
+    case Q{x, y} Q{u, v}:
+      E{x, y, u, v}
+
+def edges.q.go(qs: List<&2, Q>, +first: Q, +prev: Q, acc: List<&2, E>) -> List<&2, E>:
+  match qs:
+    case Nil{}:
+      edge.q(prev, first) <> acc
+    case Con{+q, t}:
+      edges.q.go(t, first, q, edge.q(prev, q) <> acc)
+
+def edges.q(qs: List<&2, Q>) -> List<&2, E>:
+  match qs:
+    case Nil{}:
+      Nil{}
+    case Con{+q, t}:
+      edges.q.go(t, q, q, Nil{})
+
+def dense.q.go(qs: List<&2, Q>, +prev: Q, +h: F32, acc: List<&2, Q>) -> List<&2, Q>:
+  match qs:
+    case Nil{}:
+      prev <> acc
+    case Con{+q, t}:
+      dense.q.go(t, q, h, fill.seg(prev, q, h, acc))
+
+def dense.q(qs: List<&2, Q>, +h: F32) -> List<&2, Q>:
+  match qs:
+    case Nil{}:
+      Nil{}
+    case Con{+q, t}:
+      dense.q.go(t, q, h, Nil{})
+
+# the reference's operations, put on the canvas by the fit (a brush's
+# radius scaled with it)
+def pre.fit.r(+f: Fit, add: Bool, +r: F32, ps: List<&2, P>) -> Pre:
+  PBrush{add, r, dense.q(qs.fit(f, ps), F32.max(F32.mul(0.5, r), 0.5))}
+
+def pre.fit(+f: Fit, o: Op) -> Pre:
+  match o:
+    case Loop{ps}:
+      PLoop{edges.q(qs.fit(f, ps))}
+    case Brush{add, +r, ps}:
+      pre.fit.r(f, add, F32.mul(fit.s(f), U32.to_f32(r)), ps)
+
+def pres.fit(+f: Fit, os: List<&2, Op>) -> List<&2, Pre>:
+  match os:
+    case Nil{}:
+      Nil{}
+    case Con{o, t}:
+      pre.fit(f, o) <> pres.fit(f, t)
+
+# a row's length, and what two rows share: xs less what of it is not in ys
+def len.go(sp: List<&2, I>, +acc: F32) -> F32:
+  match sp:
+    case Nil{}:
+      acc
+    case Con{I{+a, +b}, t}:
+      len.go(t, F32.add(acc, F32.sub(b, a)))
+
+def shared(+xs: List<&2, I>, +ys: List<&2, I>) -> F32:
+  F32.sub(len.go(xs, 0.0), len.go(diff(xs, ys), 0.0))
+
+# the area the canvas's rows share with the fitted reference's cover (an
+# empty canvas row shares nothing: the reference's is not drawn)
+def ov.row(+sw: List<&2, I>, +pr: List<&2, Pre>, +y: F32) -> F32:
+  match sw:
+    case Nil{}:
+      0.0
+    case Con{+i, t}:
+      shared(Con{i, t}, row.ops(pr, y, Nil{}))
+
+def ov.go(rs: List<&2, List<&2, I>>, +pr: List<&2, Pre>, +y0: F32, +dy: F32, +k: F32, +acc: F32) -> F32:
+  match rs:
+    case Nil{}:
+      F32.mul(acc, dy)
+    case Con{+sw, t}:
+      ov.go(t, pr, y0, dy, F32.add(k, 1.0), F32.add(acc, ov.row(sw, pr, F32.add(y0, F32.mul(F32.add(k, 0.5), dy)))))
+
+def ov(+w: Rows, +pr: List<&2, Pre>) -> F32:
+  match w:
+    case Rows{+y0, +dy, +rs}:
+      ov.go(rs, pr, y0, dy, 0.0, 0.0)
+
+# what the search needs: the scale, the reference's centroid (rx, ry) and
+# the canvas's (wx, wy), the reference's cover (its operations), the
+# canvas's rows and area
+type Ctx is Data:
+  Ctx{+s: F32, +rx: F32, +ry: F32, +wx: F32, +wy: F32, +ro: List<&2, Op>, +w: Rows, +aw: F32}
+
+def ctx.ro(+c: Ctx) -> List<&2, Op>:
+  match c:
+    case Ctx{s, rx, ry, wx, wy, ro, w, aw}:
+      ro
+
+def ctx.w(+c: Ctx) -> Rows:
+  match c:
+    case Ctx{s, rx, ry, wx, wy, ro, w, aw}:
+      w
+
+def ctx.aw(+c: Ctx) -> F32:
+  match c:
+    case Ctx{s, rx, ry, wx, wy, ro, w, aw}:
+      aw
+
+# a = (ax, ay); b takes the reference's centroid onto the canvas's
+def fit.with(+ax: F32, +ay: F32, +rx: F32, +ry: F32, +wx: F32, +wy: F32) -> Fit:
+  Fit{ax, ay, F32.sub(wx, F32.sub(F32.mul(ax, rx), F32.mul(ay, ry))), F32.sub(wy, F32.add(F32.mul(ay, rx), F32.mul(ax, ry))), 0.0}
+
+# the fit that turns by t (radians)
+def fit.at(+c: Ctx, +t: F32) -> Fit:
+  match c:
+    case Ctx{+s, +rx, +ry, +wx, +wy, ro, w, aw}:
+      fit.with(F32.mul(s, F32.cos(t)), F32.mul(s, F32.sin(t)), rx, ry, wx, wy)
+
+# the area shared under the turn t
+def ov.at(+c: Ctx, +t: F32) -> F32:
+  ov(ctx.w(c), pres.fit(fit.at(c, t), ctx.ro(c)))
+
+def TMAX() -> F32:
+  0.2617994
+
+def TSTEP() -> F32:
+  0.08726646
+
+def TFEE() -> F32:
+  0.0005
+
+# what the search makes most: the share, less the fee
+def score(+c: Ctx, +t: F32) -> F32:
+  F32.sub(F32.div(ov.at(c, t), F32.max(ctx.aw(c), 1.0)), F32.mul(TFEE(), F32.abs(t)))
+
+# every TSTEP: 0, then ±TSTEP, ±2·TSTEP, … (n pairs); the best turn and
+# its score so far
+type TV is Data:
+  TV{+t: F32, +v: F32}
+
+def scan.pick(+t: F32, +v: F32, +b: TV) -> TV:
+  match b:
+    case TV{+bt, +bv}:
+      Bool.pick(TV, F32.is_gt(v, bv), TV{t, v}, TV{bt, bv})
+
+def tv.t(+b: TV) -> F32:
+  match b:
+    case TV{t, v}:
+      t
+
+def scan.side(+c: Ctx, +t: F32, +b: TV) -> TV:
+  scan.pick(t, score(c, t), b)
+
+def scan.go(n: Nat, +c: Ctx, +k: F32, +b: TV) -> TV:
+  match n:
+    case 0n:
+      b
+    case 1n+j:
+      scan.go(j, c, F32.add(k, 1.0), scan.side(c, F32.mul(F32.sub(0.0, k), TSTEP()), scan.side(c, F32.mul(k, TSTEP()), b)))
+
+def scan(+c: Ctx) -> TV:
+  scan.go(3n, c, 1.0, TV{0.0, score(c, 0.0)})
+
+# golden section: the most on [a, b], with c < d inside it (c = b − φ(b −
+# a), d = a + φ(b − a)) and their scores fc, fd; n steps, each keeping φ of
+# the interval: if fc ≥ fd the most is in [a, d] (the old c is the new d),
+# else in [c, b] (the old d is the new c); one new score a step
+def PHI() -> F32:
+  0.618034
+
+def gold(n: Nat, +x: Ctx, +a: F32, +b: F32, +c: F32, +d: F32, +fc: F32, +fd: F32) -> F32:
+  match n:
+    case 0n:
+      Bool.pick(F32, F32.is_ge(fc, fd), c, d)
+    case 1n+k:
+      +l = F32.is_ge(fc, fd)
+      +na = Bool.pick(F32, l, a, c)
+      +nb = Bool.pick(F32, l, d, b)
+      +nc = Bool.pick(F32, l, F32.sub(d, F32.mul(PHI(), F32.sub(d, a))), d)
+      +nd = Bool.pick(F32, l, c, F32.add(c, F32.mul(PHI(), F32.sub(b, c))))
+      +fp = score(x, Bool.pick(F32, l, nc, nd))
+      gold(k, x, na, nb, nc, nd, Bool.pick(F32, l, fp, fd), Bool.pick(F32, l, fc, fp))
+
+def gold.cd(+x: Ctx, +a: F32, +b: F32, +c: F32, +d: F32) -> F32:
+  gold(14n, x, a, b, c, d, score(x, c), score(x, d))
+
+def gold.on(+x: Ctx, +a: F32, +b: F32) -> F32:
+  gold.cd(x, a, b, F32.sub(b, F32.mul(PHI(), F32.sub(b, a))), F32.add(a, F32.mul(PHI(), F32.sub(b, a))))
+
+# the golden section's turn, unless the scan's best (0 among them) does at
+# least as well
+def turn.near(+x: Ctx, +t: F32) -> F32:
+  gold.on(x, F32.max(F32.sub(t, TSTEP()), F32.sub(0.0, TMAX())), F32.min(F32.add(t, TSTEP()), TMAX()))
+
+def turn.keep(+x: Ctx, +b: TV, +g: F32) -> F32:
+  match b:
+    case TV{+t, +v}:
+      Bool.pick(F32, F32.is_gt(score(x, g), v), g, t)
+
+def turn.from(+x: Ctx, +b: TV) -> F32:
+  turn.keep(x, b, turn.near(x, tv.t(b)))
+
+def turn(+x: Ctx) -> F32:
+  turn.from(x, scan(x))
+
+# the fit under the turn t, with its share
+def fit.share(+f: Fit, +o: F32) -> Fit:
+  match f:
+    case Fit{ax, ay, bx, by, z}:
+      Fit{ax, ay, bx, by, o}
+
+def fit.done(+x: Ctx, +t: F32) -> Fit:
+  fit.share(fit.at(x, t), F32.div(ov.at(x, t), F32.max(ctx.aw(x), 1.0)))
+
+def ctx.of(+ro: List<&2, Op>, +r: Cov, +w: Cov, +rw: Rows) -> Ctx:
   match r w:
-    case Cov{ra, rx, ry} Cov{wa, wx, wy}:
-      Fit{s, F32.sub(wx, F32.mul(s, rx)), F32.sub(wy, F32.mul(s, ry))}
+    case Cov{+ra, +rx, +ry} Cov{+wa, +wx, +wy}:
+      Ctx{F32.sqrt(F32.div(wa, ra)), rx, ry, wx, wy, ro, rw, wa}
 
-def fit.pick(+r: Cov, +w: Cov, none: Bool) -> Maybe<&2, Fit>:
+def fit.best(+x: Ctx) -> Fit:
+  fit.done(x, turn(x))
+
+def fit.pick(+ro: List<&2, Op>, +r: Cov, +w: Cov, +rw: Rows, none: Bool) -> Maybe<&2, Fit>:
   match none:
     case True{}:
       None{}
     case False{}:
-      Some{fit.by(F32.sqrt(F32.div(cov.area(w), cov.area(r))), r, w)}
+      Some{fit.best(ctx.of(ro, r, w, rw))}
 
 # (an area under a pixel is no cover)
-def fit.covs(+r: Cov, +w: Cov) -> Maybe<&2, Fit>:
-  fit.pick(r, w, Bool.or(F32.is_lt(cov.area(r), 1.0), F32.is_lt(cov.area(w), 1.0)))
+def fit.covs(+ro: List<&2, Op>, +r: Cov, +w: Cov, +rw: Rows) -> Maybe<&2, Fit>:
+  fit.pick(ro, r, w, rw, Bool.or(F32.is_lt(cov.area(r), 1.0), F32.is_lt(cov.area(w), 1.0)))
+
+def fit.rows(+ro: List<&2, Op>, +rw: Rows) -> Maybe<&2, Fit>:
+  fit.covs(ro, cover(ro), cov.rows(rw), rw)
 
 def fit(+r: List<&2, Op>, +w: List<&2, Op>) -> Maybe<&2, Fit>:
-  fit.covs(cover(r), cover(w))
+  fit.rows(r, rows(w))
+
+# the fit without the turn (scaled and moved only), and its share
+def fit.plain.pick(+ro: List<&2, Op>, +r: Cov, +w: Cov, +rw: Rows, none: Bool) -> Maybe<&2, Fit>:
+  match none:
+    case True{}:
+      None{}
+    case False{}:
+      Some{fit.done(ctx.of(ro, r, w, rw), 0.0)}
+
+def fit.plain.covs(+ro: List<&2, Op>, +r: Cov, +w: Cov, +rw: Rows) -> Maybe<&2, Fit>:
+  fit.plain.pick(ro, r, w, rw, Bool.or(F32.is_lt(cov.area(r), 1.0), F32.is_lt(cov.area(w), 1.0)))
+
+def fit.plain.rows(+ro: List<&2, Op>, +rw: Rows) -> Maybe<&2, Fit>:
+  fit.plain.covs(ro, cover(ro), cov.rows(rw), rw)
+
+def fit.plain(+r: List<&2, Op>, +w: List<&2, Op>) -> Maybe<&2, Fit>:
+  fit.plain.rows(r, rows(w))
 
 # SVG path data: "M x y L x y … Z" per loop (closed), or open while it is
 # drawn; a stroke's starts with a step of length 0 (its first disc shows,

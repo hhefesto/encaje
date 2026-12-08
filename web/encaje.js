@@ -11,6 +11,17 @@
 // button with data-slot and data-src, the page's own web/default/*.jpg) is
 // read the same way.
 //
+// Slots: "ref" (the reference), "raw" (the canvas as photographed) and
+// "can" (the canvas straightened: see warp). A default picture's answer ends
+// in " preset" (App.bend knows the default canvas's corners).
+//
+// warp (Flat.bend decides, App.bend asks): "W H m11 m12 m13 m21 m22 m23 m31
+// m32 m33" -> the raw photo drawn again as a W x H picture, each pixel
+// (its middle, X + .5, Y + .5) read bilinearly from the photo where the map
+// m (rows of a 3 x 3, projective) puts it; or "same": the raw photo as it is.
+// The answer comes on the images channel as "can W H url" ("can busy"
+// first, "can fail" if it cannot be done), and the snap reads "can" from it.
+//
 // samples (Blob.bend's snap asks): "slot x y x y ..." (the picture's own
 // pixels) -> "slot " and, for each place, its colour as three characters
 // '0'..'o' (6 bits a channel), read bilinearly from a copy of the picture at
@@ -21,6 +32,8 @@ const MAX = 2400;
 const SMALL = 640;
 let told = null;
 const small = {};
+// each slot's picture as drawn (a canvas: the raw photo is read from it)
+const full = {};
 
 const keep = (slot, img, w0, h0) => {
   const k = Math.min(1, SMALL / Math.max(w0, h0));
@@ -59,6 +72,7 @@ const shrink = (file, slot) =>
       c.height = h;
       c.getContext("2d").drawImage(img, 0, 0, w, h);
       small[slot] = { ...keep(slot, img, w0, h0), k: Math.min(1, SMALL / Math.max(w0, h0)) / k };
+      full[slot] = c;
       URL.revokeObjectURL(src);
       c.toBlob((b) => (b ? ok({ url: URL.createObjectURL(b), w, h }) : no(new Error("toBlob"))), "image/jpeg", 0.9);
     };
@@ -72,7 +86,7 @@ const shrink = (file, slot) =>
 const urls = {};
 
 // a picture for a slot, as a file or as the promise of one
-const take = (slot, file) => {
+const take = (slot, file, preset) => {
   if (!told) return;
   told(slot + " busy");
   Promise.resolve(file)
@@ -81,7 +95,7 @@ const take = (slot, file) => {
       ({ url, w, h }) => {
         if (urls[slot]) URL.revokeObjectURL(urls[slot]);
         urls[slot] = url;
-        told(slot + " " + w + " " + h + " " + url);
+        told(slot + " " + w + " " + h + " " + url + (preset ? " preset" : ""));
       },
       () => told(slot + " fail"),
     );
@@ -96,16 +110,78 @@ document.addEventListener("change", (ev) => {
 });
 
 // a default picture (a button with data-slot and data-src, App.bend's
-// preset): the page's own file, read as a chosen one is
+// preset): the page's own file, read as a chosen one is. Read as the click
+// begins (capture), before the page answers it: a click that changes the
+// page can leave its button standing as another (the next step's preset)
 document.addEventListener("click", (ev) => {
   const t = ev.target && ev.target.closest && ev.target.closest("button[data-slot][data-src]");
   if (!t) return;
-  take(t.dataset.slot, fetch(t.dataset.src).then((r) => (r.ok ? r.blob() : Promise.reject(new Error("fetch")))));
-});
+  take(t.dataset.slot, fetch(t.dataset.src).then((r) => (r.ok ? r.blob() : Promise.reject(new Error("fetch")))), true);
+}, true);
+
+// the raw photo through the map m, W x H (see warp above)
+const warp = (src, W, H, m) => {
+  const sw = src.width, sh = src.height;
+  const sd = src.getContext("2d", { willReadFrequently: true }).getImageData(0, 0, sw, sh).data;
+  const c = document.createElement("canvas");
+  c.width = W;
+  c.height = H;
+  const g = c.getContext("2d");
+  const out = g.createImageData(W, H), od = out.data;
+  for (let Y = 0; Y < H; Y++) {
+    const y = Y + 0.5;
+    for (let X = 0; X < W; X++) {
+      const x = X + 0.5;
+      const z = m[6] * x + m[7] * y + m[8];
+      const u = Math.min(Math.max((m[0] * x + m[1] * y + m[2]) / z - 0.5, 0), sw - 1);
+      const v = Math.min(Math.max((m[3] * x + m[4] * y + m[5]) / z - 0.5, 0), sh - 1);
+      const x0 = Math.floor(u), y0 = Math.floor(v), x1 = Math.min(x0 + 1, sw - 1), y1 = Math.min(y0 + 1, sh - 1);
+      const ax = u - x0, ay = v - y0, o = (Y * W + X) * 4;
+      const p00 = (y0 * sw + x0) * 4, p01 = (y0 * sw + x1) * 4, p10 = (y1 * sw + x0) * 4, p11 = (y1 * sw + x1) * 4;
+      for (let k = 0; k < 3; k++)
+        od[o + k] = (1 - ay) * ((1 - ax) * sd[p00 + k] + ax * sd[p01 + k]) + ay * ((1 - ax) * sd[p10 + k] + ax * sd[p11 + k]);
+      od[o + 3] = 255;
+    }
+  }
+  g.putImageData(out, 0, 0);
+  return c;
+};
 
 export const host = {
   images: (_arg, done) => {
     told = done;
+  },
+  warp: (arg) => {
+    const t = arg.split(" "), src = full.raw;
+    if (!told) return;
+    if (!src) return told("can fail");
+    if (t[0] === "same") {
+      small.can = small.raw;
+      full.can = src;
+      if (urls.can) URL.revokeObjectURL(urls.can);
+      urls.can = null;
+      return told("can " + src.width + " " + src.height + " " + urls.raw);
+    }
+    const W = +t[0], H = +t[1], m = t.slice(2, 11).map(Number);
+    if (!(W > 0 && H > 0) || m.length !== 9 || m.some((x) => !isFinite(x))) return told("can fail");
+    told("can busy");
+    // (a frame first, so the page shows it is working)
+    setTimeout(() => {
+      let c;
+      try {
+        c = warp(src, W, H, m);
+      } catch (e) {
+        return told("can fail");
+      }
+      small.can = { ...keep("can", c, W, H), k: Math.min(1, SMALL / Math.max(W, H)) };
+      full.can = c;
+      c.toBlob((b) => {
+        if (!b) return told("can fail");
+        if (urls.can) URL.revokeObjectURL(urls.can);
+        urls.can = URL.createObjectURL(b);
+        told("can " + W + " " + H + " " + urls.can);
+      }, "image/jpeg", 0.92);
+    }, 30);
   },
   samples: (arg) => {
     const t = arg.split(" ");

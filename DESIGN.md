@@ -35,6 +35,12 @@ enough". F32 appears only at the screen, where a Q is drawn.
   plane. It has the same three laws as `Sim`.
   - `rectify(quad, w, h)` sends a photo's four canvas corners to (0,0), (w,0),
     (w,h), (0,h). Law: ⟦rectify(q, w, h)⟧(qᵢ) = rectᵢ for each corner.
+  - Built 12-07 as `Flat.bend`, in F32, not in ℚ: the page needs it per
+    pixel. probe/Flat.bend measures it: corners onto the rectangle's to
+    0.01 px, the shape of a 40 × 50 canvas photographed tilted found as
+    0.8001. Where the tilt is one way only, the focal length cannot be
+    read, and a phone's usual one stands in: 0.8153 for a lens 1.5 times
+    longer. The law in ℚ is not written yet.
 
 ## Drawings
 
@@ -70,6 +76,14 @@ how it's turned are not errors.
     answer, never the errors.
   - Optimality: no other Sim has less squared error. (Checked against the
     exact minimizer's normal equations.)
+
+- The blob fit (`Blob.bend`, 12-07): pins gave way to covers (areas), so
+  the fit is of covers. The scale makes the areas equal, the move takes
+  centroid onto centroid, and the turn is the one, within 15° either way,
+  under which the two covers overlap most (what is left over is the
+  error). It is searched (every 5°, then golden section), in F32: a
+  measurement, not a law. probe/Turn.bend: covers turned 3.8183° are fit at
+  3.8197° (a 300-point loop) and 3.8033° (an L of six corners).
 
 ## Traces as epicycles (Fourier)
 

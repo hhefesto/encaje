@@ -139,6 +139,12 @@ button:disabled { opacity: .45; cursor: default; }
   .pins .bar button { min-height: 44px; padding: 0 13px; font-size: 14.5px; }
 }
 
+/* corners: the canvas's photo, its corners dragged onto it */
+.corners > h2 { margin-bottom: 4px; }
+.corners .pane img { cursor: grab; }
+.corners .cm { box-shadow: none; margin: 14px 0 0; }
+.corners .cmrow span { color: var(--mute); }
+
 /* compare */
 .score { display: flex; align-items: baseline; gap: 12px; margin-bottom: 14px; }
 .score strong { font: 600 44px/1 var(--serif); color: var(--accent); font-variant-numeric: tabular-nums; }

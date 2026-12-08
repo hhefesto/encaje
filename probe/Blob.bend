@@ -13,8 +13,8 @@ def show.fit(m: Maybe<&2, B.Fit>) -> String:
   match m:
     case None{}:
       "none"
-    case Some{B.Fit{s, x, y}}:
-      "s=" ++ F32.show(s) ++ " b=(" ++ F32.show(x) ++ ", " ++ F32.show(y) ++ ")"
+    case Some{B.Fit{+ax, +ay, x, y, o}}:
+      "s=" ++ F32.show(B.fit.s(B.Fit{ax, ay, x, y, o})) ++ " turn=" ++ F32.show(B.fit.deg(B.Fit{ax, ay, x, y, o})) ++ "° b=(" ++ F32.show(x) ++ ", " ++ F32.show(y) ++ ") share=" ++ F32.show(o)
 
 def sq(+x: U32, +y: U32, +n: U32) -> List<&2, B.P>:
   [B.P{x, y}, B.P{(x + n : U32), y}, B.P{(x + n : U32), (y + n : U32)}, B.P{x, (y + n : U32)}]

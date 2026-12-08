@@ -1,19 +1,22 @@
 // Drives the page (the flake's www) in headless WebKit, as an iPhone 13
-// (Playwright's), end to end: a reference and a canvas given to the file
-// inputs, the subject outlined on each with two overlapping loops (a body,
-// and an arm drawn on its own over it), drawn sloppily (10 px outside the
-// figure on both pictures) and snapped onto its edges, touched up with the
-// brush, the comparison read back.
+// (Playwright's), end to end: the default pictures (the default canvas with
+// its own corners, straightened); a canvas photographed askew (drawn here)
+// whose corners are dragged onto it and straightened; then a reference and
+// a canvas given to the file inputs, the subject outlined on each with two
+// overlapping loops (a body, and an arm drawn on its own over it), drawn
+// sloppily (10 px outside the figure on both pictures) and snapped onto its
+// edges, touched up with the brush, the comparison read back.
 //
 //   node probe/page.mjs PLAYWRIGHT_CORE DIST OUTDIR [REF CANVAS [LOOPS]]
 //
 // Without REF and CANVAS the pictures are drawn here: a figure (a body and an
-// arm) on 400 x 600, and the same figure 1.5 times larger, moved by (60, 40),
-// on 700 x 1000; the loops, 10 px out on both, would give a scale under 1.5:
-// snapped, the fit must find the scale 1.5 and the move (60, 40) (within what
-// drawing on a phone's pixels allows), and the snapped loops lie on the
-// figure's edges. With LOOPS (a JSON file {"ref": [[x, y], ...], "can":
-// [...]}, the pictures' own pixels) those loops are drawn on the given
+// arm) on 400 x 600, and the same figure 1.5 times larger, turned 3 degrees,
+// moved by (60, 40), on 700 x 1000; the loops, 10 px out on both, would give
+// a scale under 1.5: snapped, the fit must find the scale 1.5, the turn and
+// the move (60, 40) (within what drawing on a phone's pixels allows), and
+// the snapped loops lie on the figure's edges. With LOOPS (a JSON file
+// {"ref": [[x, y], ...], "can": [...]}, the pictures' own pixels; the
+// canvas's corners left at the photo's own) those loops are drawn on the given
 // pictures, and the snapped outlines are reported. Screenshots of each step
 // go to OUTDIR. Prints a report; `fails` lists the checks that failed (none:
 // all well).
@@ -46,10 +49,13 @@ const shot = (n) => p.screenshot({ path: join(out, n + ".png"), fullPage: true }
 const r = {};
 
 // the figure: a body and an arm that overlaps it; the canvas the same 1.5 x,
-// moved by (60, 40)
+// turned 3 degrees (clockwise on the screen), moved by (60, 40)
 const body = [[120, 100], [280, 100], [300, 500], [100, 500]];
 const arm = [[260, 200], [380, 240], [370, 290], [250, 270]];
-const sim = ([x, y]) => [1.5 * x + 60, 1.5 * y + 40];
+const TURN = 3, tc = Math.cos(TURN * Math.PI / 180), ts = Math.sin(TURN * Math.PI / 180);
+const sim = ([x, y]) => [1.5 * (tc * x - ts * y) + 60, 1.5 * (ts * x + tc * y) + 40];
+// a canvas photographed askew: the canvas's corners on a 900 x 1200 photo
+const askew = [[150, 140], [760, 180], [820, 1080], [90, 1010]];
 // a polygon drawn d pixels outside itself (each corner pushed out along its
 // bisector, enough for a convex-ish shape)
 const out_ = (pts, d) => pts.map((q, i) => {
@@ -77,10 +83,46 @@ const draw = async (w, h, shapes) => {
   await q.close();
   return b;
 };
+// a picture drawn as given (svg's inside), w x h
+const drawSvg = async (w, h, inner) => {
+  const q = await (await browser.newContext({ deviceScaleFactor: 1 })).newPage();
+  await q.setViewportSize({ width: w, height: h });
+  await q.setContent(`<body style="margin:0"><svg width="${w}" height="${h}" style="display:block;background:#e07020">${inner}</svg></body>`);
+  const b = await q.screenshot({ type: "png" });
+  await q.close();
+  return b;
+};
+// the askew canvas: dark, a triangle of colour in each corner (18% along
+// both its sides): red, green, blue, yellow from the top left, clockwise
+const askewSvg = () => {
+  const P = (q) => q.map((p) => p.join(" ")).join(" ");
+  const cols = ["#e02020", "#20c040", "#3070ff", "#f0d020"];
+  const tri = (i) => {
+    const a = askew[i], b = askew[(i + 1) % 4], c = askew[(i + 3) % 4];
+    const t = (u, v) => [u[0] + 0.18 * (v[0] - u[0]), u[1] + 0.18 * (v[1] - u[1])];
+    return `<polygon points="${P([a, t(a, b), t(a, c)])}" fill="${cols[i]}"/>`;
+  };
+  return `<polygon points="${P(askew)}" fill="#1a1f4a"/>` + [0, 1, 2, 3].map(tri).join("");
+};
+// the corners marked on the canvas's photo (step 2), in its pixels
+const corners = () => p.$$eval('[data-pane="raw"] circle.corner', (cs) => cs.map((c) => [+c.getAttribute("cx"), +c.getAttribute("cy")]));
+// a corner dragged from where it is to where it goes: the finger down a
+// little inside the photo near it, moved by as much
+const drag = async (from, to, natW, natH) => {
+  await p.locator("#photo-raw").scrollIntoViewIfNeeded();
+  const b = await p.locator("#photo-raw").boundingBox();
+  const k = b.width / natW;
+  const fx = Math.min(Math.max(from[0] * k, 3), natW * k - 3), fy = Math.min(Math.max(from[1] * k, 3), natH * k - 3);
+  await p.mouse.move(b.x + fx, b.y + fy);
+  await p.mouse.down();
+  await p.mouse.move(b.x + fx + (to[0] - from[0]) * k, b.y + fy + (to[1] - from[1]) * k, { steps: 10 });
+  await p.mouse.up();
+};
 const given = !!(refArg && canArg);
 const loops = loopsArg ? JSON.parse(readFileSync(loopsArg, "utf8")) : null;
 const refBuf = given ? readFileSync(refArg) : await draw(400, 600, [body, arm]);
 const canBuf = given ? readFileSync(canArg) : await draw(700, 1000, [body.map(sim), arm.map(sim)]);
+const askewBuf = given ? null : await drawSvg(900, 1200, askewSvg());
 const file = (name, buf) => ({ name, mimeType: name.endsWith(".png") ? "image/png" : "image/jpeg", buffer: buf });
 
 // a loop through a picture's own pixels, with a finger (the mouse: pointer
@@ -116,12 +158,63 @@ try {
   const srcRef = await p.$eval(".shot .frame img", (i) => i.src);
   await shot("0-default-ref");
   await p.click("text=Next: the canvas");
-  await p.click('button[data-slot="can"][data-src]');
+  // 2: the default canvas: its photo with the default's own corners marked,
+  // then straightened
+  await p.click('button[data-slot="raw"][data-src]');
+  await p.waitForSelector("#photo-raw");
+  r.cornersDefault = await corners();
+  want("the default canvas's corners", JSON.stringify(r.cornersDefault) === JSON.stringify([[92, 104], [1752, 101], [1757, 2210], [50, 2185]]), r.cornersDefault);
+  r.seenDefault = await p.textContent(".corners .seen");
+  let lastRaw = await p.$eval("#photo-raw", (i) => i.src);
+  await shot("0-default-corners");
+  const t2 = Date.now();
+  await p.click("text=Straighten →");
   await p.waitForSelector(".shot .frame img");
+  r.msStraighten = Date.now() - t2;
   r.canDefault = await p.textContent(".dims");
-  want("the default canvas", r.canDefault.includes("1800 × 2400"), r.canDefault);
-  const srcCan = await p.$eval(".shot .frame img", (i) => i.src);
+  want("the default canvas straightened", /straightened/.test(r.canDefault), r.canDefault);
   await shot("0-default-can");
+
+  // 2b: a canvas photographed askew (drawn here): a dark four-sided shape,
+  // a colour in each of its corners, on orange. Its corners are dragged
+  // from the photo's onto the shape's; straightened, each colour must be in
+  // its corner of the rectangle, and the dark all along its sides (7 pixels
+  // in), the orange gone
+  if (!given) {
+    await p.click("text=Move the corners");
+    await p.waitForSelector("#photo-raw");
+    await p.setInputFiles('input[data-slot="raw"]:not([capture])', file("askew.png", askewBuf));
+    await p.waitForFunction((u) => { const i = document.querySelector("#photo-raw"); return i && i.src !== u && i.naturalWidth > 0; }, lastRaw);
+    lastRaw = await p.$eval("#photo-raw", (i) => i.src);
+    r.cornersWhole = await corners();
+    want("a photo's corners start at its own", JSON.stringify(r.cornersWhole) === JSON.stringify([[0, 0], [900, 0], [900, 1200], [0, 1200]]), r.cornersWhole);
+    for (let i = 0; i < 4; i++) await drag(r.cornersWhole[i], askew[i], 900, 1200);
+    r.cornersDragged = await corners();
+    want("the corners dragged onto the shape's", r.cornersDragged.every((q, i) => Math.abs(q[0] - askew[i][0]) <= 2 && Math.abs(q[1] - askew[i][1]) <= 2), r.cornersDragged);
+    await shot("0b-askew-corners");
+    await p.click("text=Straighten →");
+    await p.waitForSelector(".shot .frame img");
+    await p.waitForFunction(() => { const i = document.querySelector(".shot .frame img"); return i && i.complete && i.naturalWidth > 0; });
+    r.askew = await p.evaluate(() => {
+      const i = document.querySelector(".shot .frame img"), c = document.createElement("canvas");
+      c.width = i.naturalWidth;
+      c.height = i.naturalHeight;
+      const g = c.getContext("2d");
+      g.drawImage(i, 0, 0);
+      const at = (fx, fy) => Array.from(g.getImageData(Math.floor(fx * (c.width - 1)), Math.floor(fy * (c.height - 1)), 1, 1).data.slice(0, 3));
+      const e = 7;
+      return { w: c.width, h: c.height, tl: at(0.06, 0.06), tr: at(0.94, 0.06), br: at(0.94, 0.94), bl: at(0.06, 0.94), mid: at(0.5, 0.5),
+        sides: [0.25, 0.5, 0.75].flatMap((t) => [at(t, e / c.height), at(1 - e / c.width, t), at(t, 1 - e / c.height), at(e / c.width, t)]) };
+    });
+    const near = (a, b) => a.every((v, k) => Math.abs(v - b[k]) <= 60);
+    want("red in the top left", near(r.askew.tl, [224, 32, 32]), r.askew.tl);
+    want("green in the top right", near(r.askew.tr, [32, 192, 64]), r.askew.tr);
+    want("blue in the bottom right", near(r.askew.br, [48, 112, 255]), r.askew.br);
+    want("yellow in the bottom left", near(r.askew.bl, [240, 208, 32]), r.askew.bl);
+    want("dark in the middle", near(r.askew.mid, [26, 31, 74]), r.askew.mid);
+    want("no orange along the sides", r.askew.sides.every((q) => !near(q, [224, 112, 32])), r.askew.sides);
+    await shot("0b-askew-flat");
+  }
   await p.click(".navb >> text=Reference");
   await p.waitForSelector('.shot input[data-slot="ref"]:not([capture])', { state: "attached" });
 
@@ -132,11 +225,18 @@ try {
   want("reference read", given || r.refDims.includes("400 × 600"), r.refDims);
   await p.click("text=Next: the canvas");
 
-  // 2: the canvas, "taken" (the input with capture)
-  await p.waitForSelector('input[data-slot="can"][capture]', { state: "attached" });
-  await p.setInputFiles('input[data-slot="can"][capture]', file(given ? canArg : "canvas.png", canBuf));
-  await p.waitForFunction((u) => { const i = document.querySelector(".shot .frame img"); return i && i.src !== u; }, srcCan);
+  // 2: the canvas, "taken" (the input with capture); its corners left at
+  // the photo's own, so straightening changes nothing
+  await p.waitForSelector('input[data-slot="raw"][capture]', { state: "attached" });
+  await p.setInputFiles('input[data-slot="raw"][capture]', file(given ? canArg : "canvas.png", canBuf));
+  await p.waitForFunction((u) => { const i = document.querySelector("#photo-raw"); return i && i.src !== u && i.naturalWidth > 0; }, lastRaw);
+  r.cornersCanvas = await corners();
+  r.rawCanvas = await p.$eval("#photo-raw", (i) => [i.naturalWidth, i.naturalHeight]);
+  await shot("1b-canvas-corners");
+  await p.click("text=Straighten →");
+  await p.waitForSelector(".shot .frame img");
   r.canDims = await p.textContent(".dims");
+  want("the canvas as it was", given || r.canDims.includes("700 × 1000"), r.canDims);
   await p.click("text=Next: outline");
 
   // 3: outline. On a phone one picture shows at a time
@@ -214,14 +314,18 @@ try {
   await p.waitForSelector(".view .fitted");
   r.msCompare = Date.now() - t1;
   r.fitted = await p.$eval(".view .fitted", (g) => g.getAttribute("transform"));
-  const m = /matrix\(([-\d.e]+) 0 0 ([-\d.e]+) ([-\d.e]+) ([-\d.e]+)\)/.exec(r.fitted || "");
+  r.sayCompare = await p.textContent(".compare .say");
+  const m = /matrix\(([-\d.e]+) ([-\d.e]+) ([-\d.e]+) ([-\d.e]+) ([-\d.e]+) ([-\d.e]+)\)/.exec(r.fitted || "");
   if (!given && !loops) {
-    want("the fit's form", !!m, r.fitted);
+    want("the fit's form", !!m && +m[1] === +m[4] && +m[2] === -m[3], r.fitted);
     if (m) {
-      r.fit = { s: +m[1], bx: +m[3], by: +m[4] };
+      r.fit = { s: Math.hypot(+m[1], +m[2]), turn: Math.atan2(+m[2], +m[1]) * 180 / Math.PI, bx: +m[5], by: +m[6] };
       // a CSS pixel is 1.1 px of the reference and 1.9 of the canvas here
       want("scale about 1.5", Math.abs(r.fit.s - 1.5) <= 0.03, r.fit);
+      want("turned about 3 degrees", Math.abs(r.fit.turn - TURN) <= 0.5, r.fit);
       want("move about (60, 40)", Math.abs(r.fit.bx - 60) <= 8 && Math.abs(r.fit.by - 40) <= 8, r.fit);
+      const told = /turned (\d+(\.\d)?)° clockwise/.exec(r.sayCompare);
+      want("the turn told", !!told && Math.abs(+told[1] - TURN) <= 0.5, r.sayCompare);
     }
   }
   await shot("5-compare-outlines");

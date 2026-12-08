@@ -19,6 +19,7 @@
           ./Q.bend
           ./Geom.bend
           ./Blob.bend
+          ./Flat.bend
           ./LAWS.bend
           ./PROOF.bend
           ./probe
@@ -106,7 +107,7 @@
           '';
           # every module checks (types, totality, linearity)
           modules = inSource pkgs "modules" [ ] ''
-            for f in Z.bend Q.bend Geom.bend Blob.bend probe/Fit.bend probe/Outlier.bend probe/Blob.bend web/App.bend; do
+            for f in Z.bend Q.bend Geom.bend Blob.bend Flat.bend probe/Fit.bend probe/Outlier.bend probe/Blob.bend probe/Turn.bend probe/Flat.bend web/App.bend; do
               bend "$f" --check-only > out 2>&1 || true
               grep -q 'ALL PROOFS CHECK' out || { echo "$f:"; cat out; exit 1; }
             done
@@ -120,7 +121,11 @@
             diff -u probe/Outlier.expected got2
             bend probe/Blob.bend > got3
             diff -u probe/Blob.expected got3
-            cat got got2 got3 > $out
+            bend probe/Turn.bend > got4
+            diff -u probe/Turn.expected got4
+            bend probe/Flat.bend > got5
+            diff -u probe/Flat.expected got5
+            cat got got2 got3 got4 got5 > $out
           '';
           inherit (self.packages.${system}) www;
         }
