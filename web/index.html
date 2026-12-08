@@ -51,12 +51,13 @@ h3 { margin: 22px 0 8px; font: 600 19px/1.2 var(--serif); }
 .drop .tip { margin-left: auto; margin-right: auto; }
 .picks { display: flex; flex-wrap: wrap; gap: 10px; justify-content: center; }
 .shot .picks { justify-content: flex-start; margin-top: 12px; }
-.pick, .bar button, .compare > .bar button, .shot .picks button, .compare > button {
+.pick, .bar button, .bar a.save, .compare > .bar button, .shot .picks button, .compare > button {
   position: relative; display: inline-flex; align-items: center; gap: 8px; min-height: 46px; padding: 0 18px;
   border-radius: 12px; border: 1px solid var(--rule); background: var(--paper); color: var(--ink); cursor: pointer;
   font-size: 15.5px; font-weight: 550; -webkit-tap-highlight-color: transparent; transition: transform .08s, background .15s;
 }
-.pick:active, .bar button:active, .picks button:active { transform: scale(.97); }
+.pick:active, .bar button:active, .bar a.save:active, .picks button:active { transform: scale(.97); }
+.bar a.save { text-decoration: none; }
 .primary, .pick.primary { background: var(--accent) !important; border-color: var(--accent) !important; color: #fff !important; }
 .primary:hover { background: var(--accent-2) !important; }
 button:disabled { opacity: .45; cursor: default; }
@@ -168,6 +169,10 @@ button:disabled { opacity: .45; cursor: default; }
 .knob output { min-width: 3.4em; font-variant-numeric: tabular-nums; color: var(--ink); }
 .nudge button { border: 1px solid var(--rule); background: var(--paper-2); color: var(--ink-2); border-radius: 10px; padding: 8px 12px; font-size: 14px; font-weight: 550; cursor: pointer; }
 .compare.tracing .view { opacity: .75; }
+/* export: the result as a file (Save, and Share where the device has a share sheet) */
+.exp { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; margin-left: auto; }
+.bar .exp .primary { margin-left: 0; }
+.exsay { flex-basis: 100%; margin: 0; text-align: right; color: var(--mute); font-size: 13px; }
 .view .ghost { opacity: var(--ghost); }
 .view.diff .ghost { mix-blend-mode: difference; }
 .rows { margin: 0; padding: 0; list-style: none; display: grid; gap: 6px; }

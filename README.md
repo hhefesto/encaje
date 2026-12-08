@@ -21,7 +21,10 @@ from the cyan ones, the proportions differ. If the lines do not sit where
 you want them (eyes on eyes), the sliders under the picture move, size and
 turn them (with a mouse, drag the picture). The other views: the reference
 itself cut to its cover (Ghost, Difference), and the two covers' outlines
-with the share of area they have in common (Outlines).
+with the share of area they have in common (Outlines). Export makes what
+Compare shows a PNG file at the canvas's own pixels: a desktop saves it,
+a phone offers its share sheet (Save Image puts it in the photos), and
+Save is there too.
 
 - `Z.bend`, `Q.bend`: exact integers (16-bit limbs) and rationals (normal form).
 - `Blob.bend`: covers (loops and brush strokes, in order), their area and
@@ -42,7 +45,8 @@ with the share of area they have in common (Outlines).
   page's earlier way, kept with its laws).
 - `web/`: the page, a bend-frp app (`App.bend`), and `encaje.js`, the thin
   shim that reads a photo (camera or library) and hands its URL to Bend,
-  and reads a picture's colours where Bend asks (for the snap).
+  reads a picture's colours where Bend asks (for the snap), and draws
+  Bend's SVG of the result into a PNG file (Export).
 - `LAWS.bend`, `PROOF.bend`: the laws, each checked as a derivation of its own.
 - `DESIGN.md`: the denotational design.
 

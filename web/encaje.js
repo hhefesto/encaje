@@ -33,6 +33,18 @@
 // '0'..'o' (6 bits a channel), read bilinearly from a copy of the picture at
 // most SMALL pixels long (so smoothed). Where to read and what to make of it
 // is App.bend's and Blob.bend's.
+//
+// export (App.bend asks, from Compare's Export): "W H name svg" (the result
+// as shown, an SVG of App.bend's) -> the SVG drawn W x H as a PNG file named
+// name. The pictures in it (this page's object URLs) are written into it as
+// data first: an SVG drawn as a picture loads nothing. The answer: "W H url
+// share" (url, the file's object URL; share, 1 if this device's share sheet
+// takes the file and its pointer is a finger, else 0), or "fail".
+//
+// share (App.bend asks, once the file is made, and a button with
+// data-share): the file last made, to the device's share sheet (a phone's
+// saves it to its photos). The browser opens it only within a tap or soon
+// after one; a refusal is left at that (Share, a tap, is still there).
 
 const MAX = 2400;
 const SMALL = 640;
@@ -175,7 +187,71 @@ const asText = (src, W, H) => {
   return W + " " + H + " " + parts.join("");
 };
 
+// a URL's file as data (a data: URL)
+const asData = (u) =>
+  fetch(u)
+    .then((r) => r.blob())
+    .then((b) => new Promise((ok, no) => {
+      const f = new FileReader();
+      f.onload = () => ok(f.result);
+      f.onerror = () => no(f.error);
+      f.readAsDataURL(b);
+    }));
+
+// the file last made (export), and its object URL
+let made = null;
+
+const share = () => {
+  if (!made || !navigator.share) return;
+  navigator.share({ files: [made.file] }).catch(() => {});
+};
+
+document.addEventListener("click", (ev) => {
+  if (ev.target && ev.target.closest && ev.target.closest("button[data-share]")) share();
+}, true);
+
+const exportPng = (arg, done) => {
+  const a = arg.indexOf(" "), b = arg.indexOf(" ", a + 1), c = arg.indexOf(" ", b + 1);
+  const W = +arg.slice(0, a), H = +arg.slice(a + 1, b), name = arg.slice(b + 1, c);
+  let svg = arg.slice(c + 1);
+  if (!(W > 0 && H > 0) || c < 0) return done("fail");
+  const us = [...new Set([...svg.matchAll(/href='(blob:[^']*)'/g)].map((m) => m[1]))];
+  Promise.all(us.map((u) => asData(u).then((d) => [u, d])))
+    .then((ds) => {
+      for (const [u, d] of ds) svg = svg.split("'" + u + "'").join("'" + d + "'");
+      const img = new Image();
+      return new Promise((ok, no) => {
+        img.onload = () => ok(img);
+        img.onerror = () => no(new Error("svg"));
+        img.src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svg);
+      });
+    })
+    // (WebKit may draw an SVG's own pictures only once they are decoded)
+    .then((img) => (img.decode ? img.decode().then(() => img, () => img) : img))
+    .then((img) => new Promise((ok, no) => {
+      const cv = document.createElement("canvas");
+      cv.width = W;
+      cv.height = H;
+      cv.getContext("2d").drawImage(img, 0, 0, W, H);
+      cv.toBlob((bl) => (bl ? ok(bl) : no(new Error("toBlob"))), "image/png");
+    }))
+    .then((bl) => {
+      const file = new File([bl], name, { type: "image/png" });
+      if (made) URL.revokeObjectURL(made.url);
+      made = { file, url: URL.createObjectURL(bl) };
+      let can = false;
+      try {
+        can = !!(navigator.canShare && navigator.canShare({ files: [file] }) && matchMedia("(pointer: coarse)").matches);
+      } catch (e) {}
+      done(W + " " + H + " " + made.url + " " + (can ? 1 : 0));
+    }, () => done("fail"));
+};
+
 export const host = {
+  export: exportPng,
+  share: () => {
+    share();
+  },
   images: (_arg, done) => {
     told = done;
   },

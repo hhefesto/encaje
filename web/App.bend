@@ -29,7 +29,8 @@ import ../Lines.bend as L
 #                 result, the default), the reference itself cut to it, or
 #                 the two covers' outlines. The covers only choose where the
 #                 lines are traced: the result does not show them (the
-#                 user, 12-08)
+#                 user, 12-08). Export makes what it shows a PNG file
+#                 (the host's "export"; see Ex)
 #
 # Pictures come from web/encaje.js (the host's "images"): "slot w h url".
 # Drawing is three Listens on the document: pointerdown starts a loop or a
@@ -70,15 +71,29 @@ type Nd is Data:
 def nd.none() -> Nd:
   Nd{0.0, 0.0, 1.0, 0.0, False{}, 0.0, 0.0, 0.0, 0.0}
 
+# The result as a picture file (Compare's Export, the user, 12-08: "Now I
+# want a button to export the result"): none, being made, made (its object
+# URL, its file name, its size in pixels, and whether this device's share
+# sheet takes it: a phone's, which saves it to its photos), or it could not
+# be made. It is what Compare showed as Export was pressed: whatever changes
+# that (the view, the lines moved, the reference's opacity, another step)
+# takes it away
+type Ex is Data:
+  ENone{}
+  EBusy{}
+  EDone{+url: String, +name: String, +w: U32, +h: U32, +share: Bool}
+  EFail{}
+
 # The canvas's straightening (step 2) and the fit: raw, the canvas's photo
 # as taken; qd, the canvas's four corners marked on it (its own pixels, in
 # any order); grab, the corner being moved (1..4; 0: none), and g0, c0,
 # where the finger and that corner were as the move began; cw, ch, the
 # canvas's width and height as typed ("": not given); ft, the fit, made as
 # Compare opens (the covers cannot change there); ln, the reference's lines,
-# traced as Compare opens; nd, the fit moved by hand (none as Compare opens)
+# traced as Compare opens; nd, the fit moved by hand (none as Compare opens);
+# ex, the result exported
 type Fl is Data:
-  Fl{+raw: Img, +qd: List<&2, B.P>, +grab: U32, +g0: B.P, +c0: B.P, +cw: String, +ch: String, +ft: Maybe<&2, B.Fit>, +ln: Ln, +nd: Nd}
+  Fl{+raw: Img, +qd: List<&2, B.P>, +grab: U32, +g0: B.P, +c0: B.P, +cw: String, +ch: String, +ft: Maybe<&2, B.Fit>, +ln: Ln, +nd: Nd, +ex: Ex}
 
 # step: 1..4; ref, can: the pictures (can: the canvas straightened); br,
 # bc: their covers (what was done on each, in order); side: the picture
@@ -96,7 +111,7 @@ def img.none() -> Img:
   Img{"", 0, 0}
 
 def fl.none() -> Fl:
-  Fl{img.none(), [], 0, B.P{0, 0}, B.P{0, 0}, "", "", None{}, LNone{}, nd.none()}
+  Fl{img.none(), [], 0, B.P{0, 0}, B.P{0, 0}, "", "", None{}, LNone{}, nd.none(), ENone{}}
 
 def init() -> S:
   S{1, img.none(), img.none(), [], [], 0, 0, [], "lines", "", "", T{0, 20, True{}}, fl.none()}
@@ -172,18 +187,28 @@ def s.note(s: S, +n: String) -> S:
     case S{st, rf, cv, br, bc, sd, pn, lv, md, bz, no, tl, fl}:
       S{st, rf, cv, br, bc, sd, pn, lv, md, bz, n, tl, fl}
 
+def fl.ex(+f: Fl) -> Ex:
+  match f:
+    case Fl{raw, qd, gb, g0, c0, cw, ch, ft, ln, nd, ex}:
+      ex
+
+def fl.put.ex(+f: Fl, +e: Ex) -> Fl:
+  match f:
+    case Fl{raw, qd, gb, g0, c0, cw, ch, ft, ln, nd, ex}:
+      Fl{raw, qd, gb, g0, c0, cw, ch, ft, ln, nd, e}
+
 # the fit, made as Compare opens
 def fl.fit(now: Bool, f: Fl, +br: List<&2, B.Op>, +bc: List<&2, B.Op>) -> Fl:
   match now f:
     case False{} g:
       g
-    case True{} Fl{raw, qd, gb, g0, c0, cw, ch, ft, ln, nd}:
-      Fl{raw, qd, gb, g0, c0, cw, ch, B.fit(br, bc), LBusy{}, nd.none()}
+    case True{} Fl{raw, qd, gb, g0, c0, cw, ch, ft, ln, nd, ex}:
+      Fl{raw, qd, gb, g0, c0, cw, ch, B.fit(br, bc), LBusy{}, nd.none(), ENone{}}
 
 def s.go(s: S, +k: U32) -> S:
   match s:
     case S{st, rf, cv, +br, +bc, sd, pn, lv, md, bz, no, tl, fl}:
-      S{k, rf, cv, br, bc, sd, 0, [], md, bz, "", tl, fl.fit(U32.is_eq(k, 4), fl, br, bc)}
+      S{k, rf, cv, br, bc, sd, 0, [], md, bz, "", tl, fl.put.ex(fl.fit(U32.is_eq(k, 4), fl, br, bc), ENone{})}
 
 # a step: the page goes to its top; Compare asks the page for the
 # reference's pixels, the lines are traced from them ("lines")
@@ -214,8 +239,8 @@ def ln.of(+os: List<&2, B.Op>, +rw: U32, +v: String) -> Ln:
 
 def on.lines(s: S, +v: String) -> S:
   match s:
-    case S{st, +rf, cv, +br, bc, sd, pn, lv, md, bz, no, tl, Fl{raw, qd, gb, g0, c0, cw, ch, ft, ln, nd}}:
-      S{st, rf, cv, br, bc, sd, pn, lv, md, bz, no, tl, Fl{raw, qd, gb, g0, c0, cw, ch, ft, ln.of(br, img.w(rf), v), nd}}
+    case S{st, +rf, cv, +br, bc, sd, pn, lv, md, bz, no, tl, Fl{raw, qd, gb, g0, c0, cw, ch, ft, ln, nd, ex}}:
+      S{st, rf, cv, br, bc, sd, pn, lv, md, bz, no, tl, Fl{raw, qd, gb, g0, c0, cw, ch, ft, ln.of(br, img.w(rf), v), nd, ex}}
 
 # the picture shown for drawing (a tab, or Next on the outline step): what
 # was said of the other one goes
@@ -226,8 +251,8 @@ def s.side(s: S, +k: U32) -> S:
 
 def s.mode(s: S, +m: String) -> S:
   match s:
-    case S{st, rf, cv, br, bc, sd, pn, lv, md, bz, no, tl, fl}:
-      S{st, rf, cv, br, bc, sd, pn, lv, m, bz, no, tl, fl}
+    case S{st, rf, cv, br, bc, sd, pn, lv, md, bz, no, tl, +fl}:
+      S{st, rf, cv, br, bc, sd, pn, lv, m, bz, no, tl, fl.put.ex(fl, ENone{})}
 
 def s.busy(s: S, +b: String) -> S:
   match s:
@@ -271,8 +296,8 @@ def corners.of(+i: Img, preset: Bool) -> List<&2, B.P>:
 # before, and its cover, go
 def s.raw(s: S, +i: Img, preset: Bool) -> S:
   match s:
-    case S{st, rf, cv, br, bc, sd, pn, lv, md, bz, no, tl, Fl{raw, qd, gb, g0, c0, cw, ch, ft, ln, nd}}:
-      S{st, rf, img.none(), br, [], sd, 0, [], md, "", "", tl, Fl{i, corners.of(i, preset), 0, g0, c0, cw, ch, None{}, LNone{}, nd.none()}}
+    case S{st, rf, cv, br, bc, sd, pn, lv, md, bz, no, tl, Fl{raw, qd, gb, g0, c0, cw, ch, ft, ln, nd, ex}}:
+      S{st, rf, img.none(), br, [], sd, 0, [], md, "", "", tl, Fl{i, corners.of(i, preset), 0, g0, c0, cw, ch, None{}, LNone{}, nd.none(), ENone{}}}
 
 def s.img.raw(is_raw: Bool, s: S, +slot: String, +i: Img, preset: Bool) -> S:
   match is_raw:
@@ -342,17 +367,17 @@ def ptr.qs() -> List<&2, W.Query>:
 
 def fl.raw(+f: Fl) -> Img:
   match f:
-    case Fl{raw, qd, gb, g0, c0, cw, ch, ft, ln, nd}:
+    case Fl{raw, qd, gb, g0, c0, cw, ch, ft, ln, nd, ex}:
       raw
 
 def fl.qd(+f: Fl) -> List<&2, B.P>:
   match f:
-    case Fl{raw, qd, gb, g0, c0, cw, ch, ft, ln, nd}:
+    case Fl{raw, qd, gb, g0, c0, cw, ch, ft, ln, nd, ex}:
       qd
 
 def fl.grab(+f: Fl) -> U32:
   match f:
-    case Fl{raw, qd, gb, g0, c0, cw, ch, ft, ln, nd}:
+    case Fl{raw, qd, gb, g0, c0, cw, ch, ft, ln, nd, ex}:
       gb
 
 # Corners (step 2)
@@ -392,8 +417,8 @@ def corner.take.if(none: Bool, +k: U32, s: S, +p: B.P) -> S & W.Next:
   match none s:
     case True{} t:
       (t, W.Keep{[]})
-    case False{} S{st, rf, cv, br, bc, sd, pn, lv, md, bz, no, tl, Fl{raw, +qd, gb, g0, c0, cw, ch, ft, ln, nd}}:
-      (S{st, rf, cv, br, bc, sd, pn, lv, md, bz, no, tl, Fl{raw, qd, k, p, nth.p(qd, U32.sub(k, 1)), cw, ch, ft, ln, nd}}, W.Draw{[W.Prevent{}]})
+    case False{} S{st, rf, cv, br, bc, sd, pn, lv, md, bz, no, tl, Fl{raw, +qd, gb, g0, c0, cw, ch, ft, ln, nd, ex}}:
+      (S{st, rf, cv, br, bc, sd, pn, lv, md, bz, no, tl, Fl{raw, qd, k, p, nth.p(qd, U32.sub(k, 1)), cw, ch, ft, ln, nd, ex}}, W.Draw{[W.Prevent{}]})
 
 def corner.take(+k: U32, s: S, +p: B.P) -> S & W.Next:
   corner.take.if(U32.is_eq(k, 0), k, s, p)
@@ -418,8 +443,8 @@ def corner.move(ok: Bool, s: S, +p: B.P) -> S & W.Next:
   match ok s:
     case False{} t:
       (t, W.Keep{[]})
-    case True{} S{st, rf, cv, br, bc, sd, pn, lv, md, bz, no, tl, Fl{+raw, qd, +gb, +g0, +c0, cw, ch, ft, ln, nd}}:
-      (S{st, rf, cv, br, bc, sd, pn, lv, md, bz, no, tl, Fl{raw, list.set(qd, U32.sub(gb, 1), corner.to(c0, p, g0, raw)), gb, g0, c0, cw, ch, ft, ln, nd}}, W.Draw{[]})
+    case True{} S{st, rf, cv, br, bc, sd, pn, lv, md, bz, no, tl, Fl{+raw, qd, +gb, +g0, +c0, cw, ch, ft, ln, nd, ex}}:
+      (S{st, rf, cv, br, bc, sd, pn, lv, md, bz, no, tl, Fl{raw, list.set(qd, U32.sub(gb, 1), corner.to(c0, p, g0, raw)), gb, g0, c0, cw, ch, ft, ln, nd, ex}}, W.Draw{[]})
 
 def corner.ptr(s: S, +q: Ptr, down: Bool) -> S & W.Next:
   match q down:
@@ -431,8 +456,8 @@ def corner.ptr(s: S, +q: Ptr, down: Bool) -> S & W.Next:
 # the finger lifts: no corner is held
 def corner.drop(s: S) -> S:
   match s:
-    case S{st, rf, cv, br, bc, sd, pn, lv, md, bz, no, tl, Fl{raw, qd, gb, g0, c0, cw, ch, ft, ln, nd}}:
-      S{st, rf, cv, br, bc, sd, pn, lv, md, bz, no, tl, Fl{raw, qd, 0, g0, c0, cw, ch, ft, ln, nd}}
+    case S{st, rf, cv, br, bc, sd, pn, lv, md, bz, no, tl, Fl{raw, qd, gb, g0, c0, cw, ch, ft, ln, nd, ex}}:
+      S{st, rf, cv, br, bc, sd, pn, lv, md, bz, no, tl, Fl{raw, qd, 0, g0, c0, cw, ch, ft, ln, nd, ex}}
 
 # a loop or a stroke starts (on the outline step, on a picture)
 def down.go(ok: Bool, s: S, +side: U32, +p: B.P) -> S & W.Next:
@@ -511,18 +536,36 @@ def nd.turn(+n: Nd, +v: F32) -> Nd:
 
 def fl.nd(+f: Fl) -> Nd:
   match f:
-    case Fl{raw, qd, gb, g0, c0, cw, ch, ft, ln, nd}:
+    case Fl{raw, qd, gb, g0, c0, cw, ch, ft, ln, nd, ex}:
       nd
 
 def fl.put.nd(+f: Fl, +n: Nd) -> Fl:
   match f:
-    case Fl{raw, qd, gb, g0, c0, cw, ch, ft, ln, nd}:
-      Fl{raw, qd, gb, g0, c0, cw, ch, ft, ln, n}
+    case Fl{raw, qd, gb, g0, c0, cw, ch, ft, ln, nd, ex}:
+      Fl{raw, qd, gb, g0, c0, cw, ch, ft, ln, n, ex}
 
+# the lines moved: what was exported is no longer what Compare shows
 def s.nd(s: S, +n: Nd) -> S:
   match s:
     case S{st, rf, cv, br, bc, sd, pn, lv, md, bz, no, tl, +fl}:
+      S{st, rf, cv, br, bc, sd, pn, lv, md, bz, no, tl, fl.put.ex(fl.put.nd(fl, n), ENone{})}
+
+# the lines taken or let go, not moved: what was exported stays (a finger
+# lifted anywhere, on Save too, lets them go)
+def s.hold(s: S, +n: Nd) -> S:
+  match s:
+    case S{st, rf, cv, br, bc, sd, pn, lv, md, bz, no, tl, +fl}:
       S{st, rf, cv, br, bc, sd, pn, lv, md, bz, no, tl, fl.put.nd(fl, n)}
+
+def s.ex(s: S, +e: Ex) -> S:
+  match s:
+    case S{st, rf, cv, br, bc, sd, pn, lv, md, bz, no, tl, +fl}:
+      S{st, rf, cv, br, bc, sd, pn, lv, md, bz, no, tl, fl.put.ex(fl, e)}
+
+def s.exof(+s: S) -> Ex:
+  match s:
+    case S{st, rf, cv, br, bc, sd, pn, lv, md, bz, no, tl, +fl}:
+      fl.ex(fl)
 
 def s.ndof(+s: S) -> Nd:
   match s:
@@ -534,7 +577,7 @@ def nudge.down(ok: Bool, +s: S, +x: F32, +y: F32) -> S & W.Next:
     case False{}:
       (s, W.Keep{[]})
     case True{}:
-      (s.nd(s, nd.grab(s.ndof(s), x, y)), W.Draw{[W.Prevent{}]})
+      (s.hold(s, nd.grab(s.ndof(s), x, y)), W.Draw{[W.Prevent{}]})
 
 def nudge.at(+s: S, +p: Vp) -> S & W.Next:
   match p:
@@ -555,7 +598,7 @@ def nudge.move(+s: S, +p: Vp) -> S & W.Next:
 
 # the finger lifts: the lines stay where they are
 def nudge.drop(+s: S) -> S:
-  s.nd(s, nd.drop(s.ndof(s)))
+  s.hold(s, nd.drop(s.ndof(s)))
 
 # the sliders: across and down in percent of the canvas, the size in
 # percent, the turn in degrees
@@ -774,14 +817,14 @@ def size.k(+cw: String, +ch: String) -> F32:
 
 def fl.k(+f: Fl) -> F32:
   match f:
-    case Fl{raw, qd, gb, g0, c0, cw, ch, ft, ln, nd}:
+    case Fl{raw, qd, gb, g0, c0, cw, ch, ft, ln, nd, ex}:
       size.k(cw, ch)
 
 # the corners, the photo and the size typed: the straightening (none if the
 # corners do not make a four-sided shape)
 def fl.flat(+f: Fl) -> Maybe<&2, F.Flat>:
   match f:
-    case Fl{+raw, qd, gb, g0, c0, +cw, +ch, ft, ln, nd}:
+    case Fl{+raw, qd, gb, g0, c0, +cw, +ch, ft, ln, nd, ex}:
       F.flat(qd, img.w(raw), img.h(raw), size.k(cw, ch))
 
 # what the host's warp is asked: "same" (the corners are the whole photo's
@@ -814,142 +857,10 @@ def on.flat(s: S) -> S & W.Next:
 # the canvas's size as typed: its width (w) or its height
 def s.csize(s: S, w: Bool, +v: String) -> S:
   match s w:
-    case S{st, rf, cv, br, bc, sd, pn, lv, md, bz, no, tl, Fl{raw, qd, gb, g0, c0, cw, ch, ft, ln, nd}} True{}:
-      S{st, rf, cv, br, bc, sd, pn, lv, md, bz, no, tl, Fl{raw, qd, gb, g0, c0, v, ch, ft, ln, nd}}
-    case S{st, rf, cv, br, bc, sd, pn, lv, md, bz, no, tl, Fl{raw, qd, gb, g0, c0, cw, ch, ft, ln, nd}} False{}:
-      S{st, rf, cv, br, bc, sd, pn, lv, md, bz, no, tl, Fl{raw, qd, gb, g0, c0, cw, v, ft, ln, nd}}
-
-# Inputs
-# ------
-
-def on.start(s: S) -> S & W.Next:
-  (s, W.Draw{[W.Host{"img", "images", ""}, W.listen("down", W.SDoc{}, "pointerdown", ptr.qs()), W.listen("move", W.SDoc{}, "pointermove", ptr.qs()), W.listen("up", W.SDoc{}, "pointerup", []), W.listen("cancel", W.SDoc{}, "pointercancel", []), W.SetVar{"--ghost", "0.55"}]})
-
-def draw(s: S) -> S & W.Next:
-  (s, W.Draw{[]})
-
-type Msg is Data:
-  MStart{}
-  MImg{+v: String}
-  MGo{+k: U32}
-  MSide{+k: U32}
-  MDown{+v: String}
-  MMove{+v: String}
-  MUp{}
-  MUndo{}
-  MClear{}
-  MGhost{+v: String}
-  MMode{+m: String}
-  MTool{+k: U32}
-  MSize{+v: String}
-  MSnapOn{}
-  MSnap{+v: String}
-  MLines{+v: String}
-  MNAcross{+v: String}
-  MNDown{+v: String}
-  MNSize{+v: String}
-  MNTurn{+v: String}
-  MNReset{}
-  MFlat{}
-  MRecorner{}
-  MCw{+v: String}
-  MCh{+v: String}
-  MOther{}
-
-# (the rest is a thunk: Bend's JavaScript is strict)
-def msg.if(hit: Bool, +m: Msg, more: Unit -> Msg) -> Msg:
-  match hit:
-    case True{}:
-      m
-    case False{}:
-      more(Unit{})
-
-def msg.of(+tag: String, +v: String) -> Msg:
-  msg.if(String.eq(tag, "move"), MMove{v}, u =>
-  msg.if(String.eq(tag, "down"), MDown{v}, u =>
-  msg.if(Bool.or(String.eq(tag, "up"), String.eq(tag, "cancel")), MUp{}, u =>
-  msg.if(String.eq(tag, "start"), MStart{}, u =>
-  msg.if(String.eq(tag, "img"), MImg{v}, u =>
-  msg.if(String.eq(tag, "snap"), MSnap{v}, u =>
-  msg.if(String.eq(tag, "lines"), MLines{v}, u =>
-  msg.if(String.eq(tag, "nacross"), MNAcross{v}, u =>
-  msg.if(String.eq(tag, "ndown"), MNDown{v}, u =>
-  msg.if(String.eq(tag, "nsize"), MNSize{v}, u =>
-  msg.if(String.eq(tag, "nturn"), MNTurn{v}, u =>
-  msg.if(String.eq(tag, "nreset"), MNReset{}, u =>
-  msg.if(String.starts_with(tag, "go:"), MGo{u32.of(String.drop(tag, 3n))}, u =>
-  msg.if(String.starts_with(tag, "side:"), MSide{u32.of(String.drop(tag, 5n))}, u =>
-  msg.if(String.starts_with(tag, "tool:"), MTool{u32.of(String.drop(tag, 5n))}, u =>
-  msg.if(String.eq(tag, "size"), MSize{v}, u =>
-  msg.if(String.eq(tag, "snapon"), MSnapOn{}, u =>
-  msg.if(String.eq(tag, "undo"), MUndo{}, u =>
-  msg.if(String.eq(tag, "clear"), MClear{}, u =>
-  msg.if(String.eq(tag, "ghost"), MGhost{v}, u =>
-  msg.if(String.eq(tag, "flat"), MFlat{}, u =>
-  msg.if(String.eq(tag, "recorner"), MRecorner{}, u =>
-  msg.if(String.eq(tag, "cw"), MCw{v}, u =>
-  msg.if(String.eq(tag, "ch"), MCh{v}, u =>
-  msg.if(String.starts_with(tag, "mode:"), MMode{String.drop(tag, 5n)}, u => MOther{})))))))))))))))))))))))))
-
-def apply(s: S, m: Msg) -> S & W.Next:
-  match m:
-    case MStart{}:
-      on.start(s)
-    case MImg{v}:
-      draw(on.img(s, v))
-    case MGo{k}:
-      on.go(s, k)
-    case MSide{k}:
-      draw(s.side(s, k))
-    case MDown{v}:
-      on.down(s, v)
-    case MMove{v}:
-      on.move(s, v)
-    case MUp{}:
-      on.up(s)
-    case MUndo{}:
-      draw(on.undo(s))
-    case MClear{}:
-      draw(on.clear(s))
-    case MGhost{+v}:
-      (s, W.Keep{[W.SetVar{"--ghost", v}]})
-    case MMode{m}:
-      draw(s.mode(s, m))
-    case MTool{k}:
-      draw(s.tool(s, k))
-    case MSize{v}:
-      draw(s.size(s, u32.of(v)))
-    case MSnapOn{}:
-      draw(s.snap(s))
-    case MSnap{v}:
-      draw(on.snap(s, v))
-    case MLines{v}:
-      draw(on.lines(s, v))
-    case MNAcross{v}:
-      draw(on.nacross(s, v))
-    case MNDown{v}:
-      draw(on.ndown(s, v))
-    case MNSize{v}:
-      draw(on.nsize(s, v))
-    case MNTurn{v}:
-      draw(on.nturn(s, v))
-    case MNReset{}:
-      draw(s.nd(s, nd.none()))
-    case MFlat{}:
-      on.flat(s)
-    case MRecorner{}:
-      draw(s.note(s.img(s, False{}, img.none()), "Moving the corners starts the canvas's outline again."))
-    case MCw{v}:
-      draw(s.csize(s, True{}, v))
-    case MCh{v}:
-      draw(s.csize(s, False{}, v))
-    case MOther{}:
-      (s, W.Keep{[]})
-
-def update(s: S, i: W.Input) -> S & W.Next:
-  match i:
-    case W.Input{at, +tag, +v}:
-      apply(s, msg.of(tag, v))
+    case S{st, rf, cv, br, bc, sd, pn, lv, md, bz, no, tl, Fl{raw, qd, gb, g0, c0, cw, ch, ft, ln, nd, ex}} True{}:
+      S{st, rf, cv, br, bc, sd, pn, lv, md, bz, no, tl, Fl{raw, qd, gb, g0, c0, v, ch, ft, ln, nd, ex}}
+    case S{st, rf, cv, br, bc, sd, pn, lv, md, bz, no, tl, Fl{raw, qd, gb, g0, c0, cw, ch, ft, ln, nd, ex}} False{}:
+      S{st, rf, cv, br, bc, sd, pn, lv, md, bz, no, tl, Fl{raw, qd, gb, g0, c0, cw, v, ft, ln, nd, ex}}
 
 # Drawing (SVG, as text, in a picture's own pixels)
 # -------------------------------------------------
@@ -1056,9 +967,285 @@ def overlay.mode(+ref: Img, +can: Img, +br: List<&2, B.Op>, +bc: List<&2, B.Op>,
     case False{} False{}:
       "<g class='fitted' transform='" ++ matrix(f) ++ "'>" ++ svg.mask("cut", br) ++ "<image class='ghost' mask='url(#cut)' href='" ++ img.url(ref) ++ "' width='" ++ U32.show(img.w(ref)) ++ "' height='" ++ U32.show(img.h(ref)) ++ "'/></g>"
 
+# the canvas, and what the way of comparing lays over it
+def overlay.in(+ref: Img, +can: Img, +br: List<&2, B.Op>, +bc: List<&2, B.Op>, +f: B.Fit, +mode: String, +ln: Ln) -> String:
+  "<image href='" ++ img.url(can) ++ "' width='" ++ U32.show(img.w(can)) ++ "' height='" ++ U32.show(img.h(can)) ++ "'/>" ++
+  overlay.mode(ref, can, br, bc, f, ln, String.eq(mode, "lines"), String.eq(mode, "outline"))
+
 def overlay(+ref: Img, +can: Img, +br: List<&2, B.Op>, +bc: List<&2, B.Op>, +f: B.Fit, +mode: String, +ln: Ln) -> String:
-  svg.open(img.w(can), img.h(can)) ++ "<image href='" ++ img.url(can) ++ "' width='" ++ U32.show(img.w(can)) ++ "' height='" ++ U32.show(img.h(can)) ++ "'/>" ++
-  overlay.mode(ref, can, br, bc, f, ln, String.eq(mode, "lines"), String.eq(mode, "outline")) ++ "</svg>"
+  svg.open(img.w(can), img.h(can)) ++ overlay.in(ref, can, br, bc, f, mode, ln) ++ "</svg>"
+
+# The result as a file: the overlay as Compare shows it, at the canvas's own
+# pixels. Its SVG has a size (a browser draws one without a size 300 × 150,
+# or not at all), and what the page's CSS does to it is written into it (an
+# SVG drawn as a picture sees none of the page's CSS): the reference's
+# opacity on Ghost and Difference (gh, the page's --ghost), and on
+# Difference its blending
+def export.svg(+ref: Img, +can: Img, +br: List<&2, B.Op>, +bc: List<&2, B.Op>, +f: B.Fit, +mode: String, +ln: Ln, +gh: F32) -> String:
+  "<svg xmlns='http://www.w3.org/2000/svg' width='" ++ U32.show(img.w(can)) ++ "' height='" ++ U32.show(img.h(can)) ++ "' viewBox='0 0 " ++ U32.show(img.w(can)) ++ " " ++ U32.show(img.h(can)) ++ "'>" ++
+  "<style>.ghost{opacity:" ++ F32.show(gh) ++ Bool.pick(String, String.eq(mode, "diff"), ";mix-blend-mode:difference", "") ++ "}</style>" ++
+  overlay.in(ref, can, br, bc, f, mode, ln) ++ "</svg>"
+
+# its file's name: the way of comparing it shows
+def export.name(+mode: String) -> String:
+  "encaje-" ++ mode ++ ".png"
+
+# Inputs
+# ------
+
+# Export (Compare): the result as a picture file. The page's --ghost (the
+# reference's opacity on Ghost and Difference, the slider's) is read first
+# ("exg"); then the host draws the result's SVG at the canvas's own pixels
+# as a PNG file (encaje.js's "export"; its answer "exp"). Pressed again
+# while it is being made: nothing
+def ex.busy(+e: Ex) -> Bool:
+  match e:
+    case EBusy{}:
+      True{}
+    case ENone{}:
+      False{}
+    case EDone{url, name, w, h, share}:
+      False{}
+    case EFail{}:
+      False{}
+
+def on.export.if(busy: Bool, s: S) -> S & W.Next:
+  match busy:
+    case True{}:
+      (s, W.Keep{[]})
+    case False{}:
+      (s.ex(s, EBusy{}), W.Draw{[W.Measure{"exg", [W.QStyle{"--ghost"}]}]})
+
+def on.export(+s: S) -> S & W.Next:
+  on.export.if(ex.busy(s.exof(s)), s)
+
+# the reference's opacity as the page has it (" 0.55"), as a number (0.55
+# if it cannot be read)
+def ghost.of(+v: String) -> F32:
+  F32.clamp(Maybe.default(&2, F32, F32.read(String.trim(nth(W.fields(v), 0n))), 0.55), 0.0, 1.0)
+
+# the fit as moved by hand: about the canvas's middle
+def fit.shown(+f: B.Fit, +n: Nd, +cv: Img) -> B.Fit:
+  match n:
+    case Nd{+dx, +dy, +ks, +kt, held, gx, gy, ox, oy}:
+      B.fit.moved(f, ks, F32.div(F32.mul(kt, F32.pi()), 180.0), F32.mul(0.5, U32.to_f32(img.w(cv))), F32.mul(0.5, U32.to_f32(img.h(cv))), dx, dy)
+
+# what the host is asked: "W H name svg" (none: no fit, nothing to draw)
+def export.of(+rf: Img, +cv: Img, +br: List<&2, B.Op>, +bc: List<&2, B.Op>, +mode: String, +ln: Ln, +nd: Nd, +gh: F32, m: Maybe<&2, B.Fit>) -> Maybe<&2, String>:
+  match m:
+    case None{}:
+      None{}
+    case Some{+f}:
+      Some{U32.show(img.w(cv)) ++ " " ++ U32.show(img.h(cv)) ++ " " ++ export.name(mode) ++ " " ++ export.svg(rf, cv, br, bc, fit.shown(f, nd, cv), mode, ln, gh)}
+
+def fl.ln(+f: Fl) -> Ln:
+  match f:
+    case Fl{raw, qd, gb, g0, c0, cw, ch, ft, ln, nd, ex}:
+      ln
+
+def fl.ft(+f: Fl) -> Maybe<&2, B.Fit>:
+  match f:
+    case Fl{raw, qd, gb, g0, c0, cw, ch, ft, ln, nd, ex}:
+      ft
+
+def export.s(+s: S, +gh: F32) -> Maybe<&2, String>:
+  match s:
+    case S{st, +rf, +cv, +br, +bc, sd, pn, lv, +md, bz, no, tl, +fl}:
+      export.of(rf, cv, br, bc, md, fl.ln(fl), fl.nd(fl), gh, fl.ft(fl))
+
+def on.exg.ask(s: S, m: Maybe<&2, String>) -> S & W.Next:
+  match m:
+    case None{}:
+      (s.ex(s, EFail{}), W.Draw{[]})
+    case Some{+a}:
+      (s, W.Keep{[W.Host{"exp", "export", a}]})
+
+# (an export no longer asked for, the view changed meanwhile: nothing)
+def on.exg.if(busy: Bool, +s: S, +v: String) -> S & W.Next:
+  match busy:
+    case False{}:
+      (s, W.Keep{[]})
+    case True{}:
+      on.exg.ask(s, export.s(s, ghost.of(v)))
+
+def on.exg(+s: S, +v: String) -> S & W.Next:
+  on.exg.if(ex.busy(s.exof(s)), s, v)
+
+def s.mdof(+s: S) -> String:
+  match s:
+    case S{st, rf, cv, br, bc, sd, pn, lv, +md, bz, no, tl, fl}:
+      md
+
+# made: a phone is offered its share sheet at once (it opens if the tap on
+# Export is recent enough for the browser; if not, Share, a tap, opens it),
+# anything else saves the file (the Save link, clicked)
+def on.exp.offer(share: Bool, s: S) -> S & W.Next:
+  match share:
+    case True{}:
+      (s, W.Draw{[W.Host{"shared", "share", ""}]})
+    case False{}:
+      (s, W.Draw{[W.Click{".exp a.save"}]})
+
+def on.exp.got(ok: Bool, +s: S, +fs: List<&2, String>) -> S & W.Next:
+  match ok:
+    case False{}:
+      (s.ex(s, EFail{}), W.Draw{[]})
+    case True{}:
+      on.exp.offer(String.eq(nth(fs, 3n), "1"), s.ex(s, EDone{nth(fs, 2n), export.name(s.mdof(s)), u32.of(nth(fs, 0n)), u32.of(nth(fs, 1n)), String.eq(nth(fs, 3n), "1")}))
+
+# the host's answer: "W H url share" (the file made: its object URL; share:
+# 1 if this device's share sheet takes it and its pointer is a finger), or
+# "fail"
+def on.exp.if(busy: Bool, +s: S, +v: String) -> S & W.Next:
+  match busy:
+    case False{}:
+      (s, W.Keep{[]})
+    case True{}:
+      on.exp.got(Bool.and(U32.is_ne(u32.of(nth(String.split(v, Chr{32}), 0n)), 0), String.starts_with(nth(String.split(v, Chr{32}), 2n), "blob:")), s, String.split(v, Chr{32}))
+
+def on.exp(+s: S, +v: String) -> S & W.Next:
+  on.exp.if(ex.busy(s.exof(s)), s, v)
+
+def on.start(s: S) -> S & W.Next:
+  (s, W.Draw{[W.Host{"img", "images", ""}, W.listen("down", W.SDoc{}, "pointerdown", ptr.qs()), W.listen("move", W.SDoc{}, "pointermove", ptr.qs()), W.listen("up", W.SDoc{}, "pointerup", []), W.listen("cancel", W.SDoc{}, "pointercancel", []), W.SetVar{"--ghost", "0.55"}]})
+
+def draw(s: S) -> S & W.Next:
+  (s, W.Draw{[]})
+
+type Msg is Data:
+  MStart{}
+  MImg{+v: String}
+  MGo{+k: U32}
+  MSide{+k: U32}
+  MDown{+v: String}
+  MMove{+v: String}
+  MUp{}
+  MUndo{}
+  MClear{}
+  MGhost{+v: String}
+  MMode{+m: String}
+  MTool{+k: U32}
+  MSize{+v: String}
+  MSnapOn{}
+  MSnap{+v: String}
+  MLines{+v: String}
+  MNAcross{+v: String}
+  MNDown{+v: String}
+  MNSize{+v: String}
+  MNTurn{+v: String}
+  MNReset{}
+  MFlat{}
+  MRecorner{}
+  MCw{+v: String}
+  MCh{+v: String}
+  MExport{}
+  MExGhost{+v: String}
+  MExp{+v: String}
+  MOther{}
+
+# (the rest is a thunk: Bend's JavaScript is strict)
+def msg.if(hit: Bool, +m: Msg, more: Unit -> Msg) -> Msg:
+  match hit:
+    case True{}:
+      m
+    case False{}:
+      more(Unit{})
+
+def msg.of(+tag: String, +v: String) -> Msg:
+  msg.if(String.eq(tag, "move"), MMove{v}, u =>
+  msg.if(String.eq(tag, "down"), MDown{v}, u =>
+  msg.if(Bool.or(String.eq(tag, "up"), String.eq(tag, "cancel")), MUp{}, u =>
+  msg.if(String.eq(tag, "start"), MStart{}, u =>
+  msg.if(String.eq(tag, "img"), MImg{v}, u =>
+  msg.if(String.eq(tag, "snap"), MSnap{v}, u =>
+  msg.if(String.eq(tag, "lines"), MLines{v}, u =>
+  msg.if(String.eq(tag, "nacross"), MNAcross{v}, u =>
+  msg.if(String.eq(tag, "ndown"), MNDown{v}, u =>
+  msg.if(String.eq(tag, "nsize"), MNSize{v}, u =>
+  msg.if(String.eq(tag, "nturn"), MNTurn{v}, u =>
+  msg.if(String.eq(tag, "nreset"), MNReset{}, u =>
+  msg.if(String.starts_with(tag, "go:"), MGo{u32.of(String.drop(tag, 3n))}, u =>
+  msg.if(String.starts_with(tag, "side:"), MSide{u32.of(String.drop(tag, 5n))}, u =>
+  msg.if(String.starts_with(tag, "tool:"), MTool{u32.of(String.drop(tag, 5n))}, u =>
+  msg.if(String.eq(tag, "size"), MSize{v}, u =>
+  msg.if(String.eq(tag, "snapon"), MSnapOn{}, u =>
+  msg.if(String.eq(tag, "undo"), MUndo{}, u =>
+  msg.if(String.eq(tag, "clear"), MClear{}, u =>
+  msg.if(String.eq(tag, "ghost"), MGhost{v}, u =>
+  msg.if(String.eq(tag, "flat"), MFlat{}, u =>
+  msg.if(String.eq(tag, "recorner"), MRecorner{}, u =>
+  msg.if(String.eq(tag, "cw"), MCw{v}, u =>
+  msg.if(String.eq(tag, "ch"), MCh{v}, u =>
+  msg.if(String.eq(tag, "export"), MExport{}, u =>
+  msg.if(String.eq(tag, "exg"), MExGhost{v}, u =>
+  msg.if(String.eq(tag, "exp"), MExp{v}, u =>
+  msg.if(String.starts_with(tag, "mode:"), MMode{String.drop(tag, 5n)}, u => MOther{}))))))))))))))))))))))))))))
+
+def apply(s: S, m: Msg) -> S & W.Next:
+  match m:
+    case MStart{}:
+      on.start(s)
+    case MImg{v}:
+      draw(on.img(s, v))
+    case MGo{k}:
+      on.go(s, k)
+    case MSide{k}:
+      draw(s.side(s, k))
+    case MDown{v}:
+      on.down(s, v)
+    case MMove{v}:
+      on.move(s, v)
+    case MUp{}:
+      on.up(s)
+    case MUndo{}:
+      draw(on.undo(s))
+    case MClear{}:
+      draw(on.clear(s))
+    case MGhost{+v}:
+      (s.ex(s, ENone{}), W.Draw{[W.SetVar{"--ghost", v}]})
+    case MMode{m}:
+      draw(s.mode(s, m))
+    case MTool{k}:
+      draw(s.tool(s, k))
+    case MSize{v}:
+      draw(s.size(s, u32.of(v)))
+    case MSnapOn{}:
+      draw(s.snap(s))
+    case MSnap{v}:
+      draw(on.snap(s, v))
+    case MLines{v}:
+      draw(on.lines(s, v))
+    case MNAcross{v}:
+      draw(on.nacross(s, v))
+    case MNDown{v}:
+      draw(on.ndown(s, v))
+    case MNSize{v}:
+      draw(on.nsize(s, v))
+    case MNTurn{v}:
+      draw(on.nturn(s, v))
+    case MNReset{}:
+      draw(s.nd(s, nd.none()))
+    case MFlat{}:
+      on.flat(s)
+    case MRecorner{}:
+      draw(s.note(s.img(s, False{}, img.none()), "Moving the corners starts the canvas's outline again."))
+    case MCw{v}:
+      draw(s.csize(s, True{}, v))
+    case MCh{v}:
+      draw(s.csize(s, False{}, v))
+    case MExport{}:
+      on.export(s)
+    case MExGhost{v}:
+      on.exg(s, v)
+    case MExp{v}:
+      on.exp(s, v)
+    case MOther{}:
+      (s, W.Keep{[]})
+
+def update(s: S, i: W.Input) -> S & W.Next:
+  match i:
+    case W.Input{at, +tag, +v}:
+      apply(s, msg.of(tag, v))
 
 # The view
 # --------
@@ -1200,7 +1387,7 @@ def size.in(+tag: String, +ph: String, +v: String) -> W.Html:
 
 def corners.view(+fl: Fl, +busy: String) -> W.Html:
   match fl:
-    case Fl{+raw, +qd, +gb, g0, c0, +cw, +ch, ft, ln, nd}:
+    case Fl{+raw, +qd, +gb, g0, c0, +cw, +ch, ft, ln, nd, ex}:
       W.el("section", [W.cls(Bool.pick(String, String.eq(busy, ""), "pins blobs corners", "pins blobs corners busy"))],
         [W.el("h2", [], [W.text("Your canvas: its corners")]),
          W.el("p", [W.cls("say")], [W.text("Drag the four dots onto the canvas's corners, where the painting ends. The photo is then straightened, so the canvas is a true rectangle however the photo was taken.")]),
@@ -1371,16 +1558,43 @@ def nudge.view(+n: Nd, +cv: Img) -> W.Html:
      knob("Turn", "nturn", "-10", "10", nd.kt(n), dec(nd.kt(n), 10.0) ++ "°"),
      btn("nreset", "", "Reset")])
 
-# the fit as moved by hand: about the canvas's middle
-def fit.shown(+f: B.Fit, +n: Nd, +cv: Img) -> B.Fit:
-  match n:
-    case Nd{+dx, +dy, +ks, +kt, held, gx, gy, ox, oy}:
-      B.fit.moved(f, ks, F32.div(F32.mul(kt, F32.pi()), 180.0), F32.mul(0.5, U32.to_f32(img.w(cv))), F32.mul(0.5, U32.to_f32(img.h(cv))), dx, dy)
-
 def compare.keys(+mode: String) -> List<&2, W.Html>:
   Bool.pick(List<&2, W.Html>, String.eq(mode, "outline"), [legend(REF(), "reference"), legend(CAN(), "your canvas")], [legend(REF(), "the reference's lines")])
 
-def compare.view(+rf: Img, +cv: Img, +br: List<&2, B.Op>, +bc: List<&2, B.Op>, +f: B.Fit, +mode: String, +ln: Ln, +nd: Nd) -> W.Html:
+# Export, and once the file is made, Save (a link to it, the browser's own
+# download) and, where the device's share sheet takes it, Share (encaje.js
+# answers the tap: the sheet opens only within one)
+def save.link(+url: String, +name: String, +cls: String, +label: String) -> W.Html:
+  W.el("a", [W.cls("save " ++ cls), W.Prop{"href", url}, W.Prop{"download", name}], [W.text(label)])
+
+def export.said(+name: String, +w: U32, +h: U32, +more: String) -> W.Html:
+  W.el("p", [W.cls("exsay"), W.Prop{"role", "status"}], [W.text(more ++ name ++ ", " ++ U32.show(w) ++ " × " ++ U32.show(h) ++ " px")])
+
+def export.done(share: Bool, +url: String, +name: String, +w: U32, +h: U32) -> List<&2, W.Html>:
+  match share:
+    case True{}:
+      [save.link(url, name, "", "Save"),
+       W.el("button", [W.Prop{"type", "button"}, W.cls("primary"), W.Prop{"data-share", "1"}], [W.text("Share…")]),
+       export.said(name, w, h, "")]
+    case False{}:
+      [save.link(url, name, "primary", "Save again"),
+       export.said(name, w, h, "Saved: ")]
+
+def export.items(+e: Ex) -> List<&2, W.Html>:
+  match e:
+    case ENone{}:
+      [btn("export", "primary", "Export")]
+    case EBusy{}:
+      [btn.if(False{}, "export", "primary", "Making the picture…")]
+    case EFail{}:
+      [btn("export", "primary", "Export"), W.el("p", [W.cls("exsay"), W.Prop{"role", "status"}], [W.text("The picture could not be made. Try again?")])]
+    case EDone{+url, +name, +w, +h, share}:
+      export.done(share, url, name, w, h)
+
+def export.view(+e: Ex) -> W.Html:
+  W.el("div", [W.cls("exp")], export.items(e))
+
+def compare.view(+rf: Img, +cv: Img, +br: List<&2, B.Op>, +bc: List<&2, B.Op>, +f: B.Fit, +mode: String, +ln: Ln, +nd: Nd, +ex: Ex) -> W.Html:
   W.el("section", [W.cls(Bool.pick(String, ln.busy(ln), "compare tracing", "compare"))],
     [W.el("p", [W.cls("say"), W.Prop{"role", "status"}], [W.text(compare.say(String.eq(mode, "outline"), f, br, bc, ln))]),
      W.el("div", [W.cls("keys")], compare.keys(mode)),
@@ -1392,30 +1606,20 @@ def compare.view(+rf: Img, +cv: Img, +br: List<&2, B.Op>, +bc: List<&2, B.Op>, +
        [W.el("img", [W.Prop{"src", img.url(cv)}, W.Prop{"alt", "Canvas"}, W.Prop{"draggable", "false"}], []),
         W.HRaw{"div", "", [W.cls("marks")], overlay(rf, cv, br, bc, f, mode, ln)}]),
      nudge.view(nd, cv),
-     W.el("div", [W.cls("bar")], [btn("go:3", "", "← Adjust the outlines")])])
+     W.el("div", [W.cls("bar")], [btn("go:3", "", "← Adjust the outlines"), export.view(ex)])])
 
-def compare.go(+rf: Img, +cv: Img, +br: List<&2, B.Op>, +bc: List<&2, B.Op>, +mode: String, +ln: Ln, +nd: Nd, m: Maybe<&2, B.Fit>) -> W.Html:
+def compare.go(+rf: Img, +cv: Img, +br: List<&2, B.Op>, +bc: List<&2, B.Op>, +mode: String, +ln: Ln, +nd: Nd, +ex: Ex, m: Maybe<&2, B.Fit>) -> W.Html:
   match m:
     case None{}:
       W.el("section", [W.cls("compare")],
         [W.el("p", [W.cls("say")], [W.text("Outline the subject on both pictures first.")]),
          btn("go:3", "primary", "← Outline")])
     case Some{+f}:
-      compare.view(rf, cv, br, bc, fit.shown(f, nd, cv), mode, ln, nd)
-
-def fl.ft(+f: Fl) -> Maybe<&2, B.Fit>:
-  match f:
-    case Fl{raw, qd, gb, g0, c0, cw, ch, ft, ln, nd}:
-      ft
-
-def fl.ln(+f: Fl) -> Ln:
-  match f:
-    case Fl{raw, qd, gb, g0, c0, cw, ch, ft, ln, nd}:
-      ln
+      compare.view(rf, cv, br, bc, fit.shown(f, nd, cv), mode, ln, nd, ex)
 
 # (the fit as made when Compare opened, and the lines traced then)
 def compare(+rf: Img, +cv: Img, +br: List<&2, B.Op>, +bc: List<&2, B.Op>, +mode: String, +fl: Fl) -> W.Html:
-  compare.go(rf, cv, br, bc, mode, fl.ln(fl), fl.nd(fl), fl.ft(fl))
+  compare.go(rf, cv, br, bc, mode, fl.ln(fl), fl.nd(fl), fl.ex(fl), fl.ft(fl))
 
 def body.go(+rf: Img, +cv: Img, +br: List<&2, B.Op>, +bc: List<&2, B.Op>, +side: U32, +pen: U32, +lv: List<&2, B.P>, +mode: String, +busy: String, +t: T, +fl: Fl, +no: String, a: Bool, b: Bool, c: Bool) -> W.Html:
   match a b c:

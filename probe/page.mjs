@@ -103,6 +103,48 @@ const linesOn = (page) => page.$eval(".view g.lines", (g) => {
   }
   return { pts: out, lines: (p.getAttribute("d").match(/M/g) || []).length, chars: p.getAttribute("d").length };
 });
+// Export (the user, 12-08: "a button to export the result"): the result as
+// a PNG file at the canvas's own size, read back from its Save link: a PNG,
+// its size, the share of its pixels that are opaque (all: the canvas is in
+// it, not only the dimming over it, which is half clear), that are the
+// lines' cyan, and how much its brightness varies (the canvas's own
+// picture, not a flat colour)
+const pngOf = async (page) => {
+  const href = await page.$eval(".exp a.save", (a) => a.getAttribute("href"));
+  return page.evaluate(async (u) => {
+    const b = await (await fetch(u)).blob();
+    const head = new Uint8Array(await b.slice(0, 24).arrayBuffer());
+    const be = (i) => ((head[i] << 24) | (head[i + 1] << 16) | (head[i + 2] << 8) | head[i + 3]) >>> 0;
+    const bm = await createImageBitmap(b);
+    const c = document.createElement("canvas");
+    c.width = bm.width;
+    c.height = bm.height;
+    const g = c.getContext("2d");
+    g.drawImage(bm, 0, 0);
+    const d = g.getImageData(0, 0, c.width, c.height).data, n = d.length / 4;
+    let cyan = 0, opaque = 0, s = 0, s2 = 0;
+    for (let i = 0; i < d.length; i += 4) {
+      if (d[i] < 90 && d[i + 1] > 160 && d[i + 2] > 190) cyan++;
+      if (d[i + 3] === 255) opaque++;
+      const l = (d[i] + d[i + 1] + d[i + 2]) / 3;
+      s += l;
+      s2 += l * l;
+    }
+    return { type: b.type, png: head[1] === 0x50 && head[2] === 0x4e && head[3] === 0x47, w: be(16), h: be(20), bytes: b.size, opaque: opaque / n, cyan: cyan / n, sd: Math.sqrt(Math.max(0, s2 / n - (s / n) ** 2)) };
+  }, href);
+};
+// the canvas's own size, as Compare shows it
+const canSize = (page) => page.$eval(".view > img", (i) => [i.naturalWidth, i.naturalHeight]);
+// Export pressed where the page saves the file (no share sheet): the
+// download, its name, and the file read back
+const exportSaved = async (page, file, press) => {
+  const [dl] = await Promise.all([page.waitForEvent("download", { timeout: 60000 }), press()]);
+  await dl.saveAs(file);
+  const buf = readFileSync(file);
+  return { name: dl.suggestedFilename(), fileW: buf.readUInt32BE(16), fileH: buf.readUInt32BE(20), said: await page.textContent(".exp .exsay"), ...(await pngOf(page)) };
+};
+const exportOk = (E, [w, h], mode, lines) =>
+  E.png && E.w === w && E.h === h && E.fileW === w && E.fileH === h && E.name === "encaje-" + mode + ".png" && E.opaque > 0.999 && E.sd > 5 && (lines ? E.cyan > 0.0005 : true);
 // the lines alone, white on black, at the canvas's own size (the result's
 // SVG without the canvas and its dimming), as a PNG file: what the
 // agreement with the lines drawn by hand is measured on (probe/agree.sh)
@@ -428,6 +470,17 @@ try {
   await shot("6-ghost");
   await p.click(".tab >> text=Difference");
   await shot("7-difference");
+  // Export, on Difference (the reference blended as the page's CSS has it,
+  // written into the file); then on Lines, the result; a change of view
+  // takes the file made away
+  r.exportDiff = await exportSaved(p, join(out, "export-diff.png"), () => p.click(".exp button.primary"));
+  want("export: Difference as a file", exportOk(r.exportDiff, await canSize(p), "diff", false), r.exportDiff);
+  await p.click(".tab >> text=Lines");
+  r.exportGone = await p.$$eval(".exp a.save", (as) => as.length);
+  want("export: a change of view takes it away", r.exportGone === 0, r.exportGone);
+  r.exportLines = await exportSaved(p, join(out, "export-lines.png"), () => p.click(".exp button.primary"));
+  want("export: the result as a file", exportOk(r.exportLines, await canSize(p), "lines", true), r.exportLines);
+  await shot("8-exported");
 } catch (e) {
   fails.push("threw: " + e.message);
   await shot("error").catch(() => {});
@@ -451,6 +504,18 @@ const phone = async () => {
   const R = {};
   const c = await browser.newContext({ ...devices["iPhone 13"] });
   c.setDefaultTimeout(10000);
+  // a phone's share sheet, stood in for (headless WebKit has none): it
+  // takes PNG files, and keeps what it was given; the pointer, a finger
+  await c.addInitScript(() => {
+    window.__shared = [];
+    navigator.canShare = (d) => !!(d && d.files && d.files.every((f) => f.type === "image/png"));
+    navigator.share = (d) => {
+      window.__shared.push(d.files.map((f) => f.name + " " + f.type + " " + f.size).join());
+      return Promise.resolve();
+    };
+    const mm = window.matchMedia.bind(window);
+    window.matchMedia = (m) => (m === "(pointer: coarse)" ? { matches: true, media: m, addEventListener() {}, removeEventListener() {} } : mm(m));
+  });
   const q = await c.newPage();
   q.on("pageerror", (e) => log.push("phone pageerror: " + e.message));
   q.on("console", (m) => { if (m.type() === "error") log.push("phone console: " + m.text()); });
@@ -587,6 +652,19 @@ const phone = async () => {
   await tap("button:text-is(\"Reset\")");
   R.reset = (await scaleOf()) / s0;
   want("phone: Reset puts them back", Math.abs(R.reset - 1) < 0.0001, R.reset);
+  // Export on a phone with a share sheet (stood in for here: see the
+  // context's init script): the sheet offered at once with the file, Share
+  // offers it again, Save is there too
+  await tap(".exp button.primary");
+  await q.waitForSelector(".exp button[data-share]", { timeout: 60000 });
+  R.sharedAtOnce = await q.evaluate(() => window.__shared.slice());
+  await tap(".exp button[data-share]");
+  await q.waitForTimeout(100);
+  R.shared = await q.evaluate(() => window.__shared.slice());
+  R.exported = { said: await q.textContent(".exp .exsay"), ...(await pngOf(q)) };
+  want("phone: export offered to the share sheet", R.sharedAtOnce.length === 1 && /^encaje-lines\.png image\/png \d+$/.test(R.sharedAtOnce[0]) && R.shared.length === 2, [R.sharedAtOnce, R.shared]);
+  want("phone: the exported file", R.exported.png && R.exported.opaque > 0.999 && R.exported.cyan > 0.0005 && R.exported.sd > 5 && [R.exported.w, R.exported.h].join() === (await canSize(q)).join(), R.exported);
+  await sh("9-exported");
   await c.close();
   return R;
 };
@@ -665,6 +743,10 @@ const desk = async () => {
   await q.click("button:text-is(\"Reset\")");
   const f2 = await fitOf();
   want("desk: Reset puts them back", f2.every((v, i) => Math.abs(v - f0[i]) < 1e-3), [f0, f2]);
+  // Export: saved at once (no share sheet on a desktop)
+  R.exported = await exportSaved(q, join(out, "desk-export.png"), () => q.click(".exp button.primary"));
+  want("desk: the result exported", exportOk(R.exported, cn, "lines", true), R.exported);
+  await q.screenshot({ path: join(out, "desk-5-exported.png") });
   // With TARGET_FIT ("ax ay bx by": a fit of the reference onto this
   // straightened canvas, as the lines drawn by hand on 12-05 were laid,
   // carried to it), the sliders are set to bring the page's fit there,
