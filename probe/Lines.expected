@@ -1,0 +1,5 @@
+size ref 801 1397, ref 1050 1400, ref 60 40
+rectangle M26 9l7 0l1 1l9 0l0 1l1 0l0 17l-1 0l0 1l-27 0l0 -1l-1 0l0 -17l1 0l0 -1l9 0
+both M26 9l7 0l1 1l9 0l0 1l1 0l0 17l-1 0l0 1l-27 0l0 -1l-1 0l0 -17l1 0l0 -1l9 0
+dark 
+scaled M26 9l7 0l1 1l9 0l0 1l1 0l0 17l-1 0l0 1l-27 0l0 -1l-1 0l0 -17l1 0l0 -1l9 0

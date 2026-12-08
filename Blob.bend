@@ -634,6 +634,15 @@ def turn.from(+x: Ctx, +b: TV) -> F32:
 def turn(+x: Ctx) -> F32:
   turn.from(x, scan(x))
 
+# the fit, then moved by hand: z ↦ c + q·(z − c) + t, q = k·(cos r, sin r)
+# (scaled by k and turned by r about c, then moved by t); its share kept
+def fit.moved(+f: Fit, +k: F32, +r: F32, +cx: F32, +cy: F32, +tx: F32, +ty: F32) -> Fit:
+  match f:
+    case Fit{+ax, +ay, +bx, +by, o}:
+      +qx = F32.mul(k, F32.cos(r))
+      +qy = F32.mul(k, F32.sin(r))
+      Fit{F32.sub(F32.mul(qx, ax), F32.mul(qy, ay)), F32.add(F32.mul(qy, ax), F32.mul(qx, ay)), F32.add(F32.add(cx, F32.sub(F32.mul(qx, F32.sub(bx, cx)), F32.mul(qy, F32.sub(by, cy)))), tx), F32.add(F32.add(cy, F32.add(F32.mul(qy, F32.sub(bx, cx)), F32.mul(qx, F32.sub(by, cy)))), ty), o}
+
 # the fit under the turn t, with its share
 def fit.share(+f: Fit, +o: F32) -> Fit:
   match f:

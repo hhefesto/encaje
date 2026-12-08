@@ -23,6 +23,17 @@
 // side). Screenshots of each step go to OUTDIR. Prints a report; `fails`
 // lists the checks that failed (none: all well). With PAGE_URL in the
 // environment the page is that one (the live site), not DIST served here.
+//
+// Compare's result is the reference's own lines over the canvas, dimmed, the
+// covers' outlines not shown (the user, 12-08): on the figure drawn here the
+// lines must land on the canvas's figure; on the default pictures, outlined
+// as the user outlined them (DAD, DADCAN below), the phone and the desktop
+// each save the result (phone-7-result.png, desk-3-result.png) and its lines
+// alone at the canvas's size (phone-lines.png, desk-lines.png: probe/agree.sh
+// measures them against the lines drawn by hand on 12-05); the size slider,
+// a drag with the mouse and Reset are checked. With TARGET_FIT in the
+// environment the desktop sets the sliders to bring the lines to that fit
+// and saves the result again (desk-4-aligned.png, desk-lines-aligned.png).
 import { createServer } from "node:http";
 import { readFileSync, existsSync, writeFileSync } from "node:fs";
 import { join, extname } from "node:path";
@@ -76,6 +87,57 @@ const toEdge = (pts, [x, y]) => Math.min(...pts.map((a, i) => {
   return Math.hypot(x - a[0] - t * dx, y - a[1] - t * dy);
 }));
 const pathPts = (d) => [...d.matchAll(/[ML]\s*(\d+) (\d+)/g)].map((m) => [+m[1], +m[2]]);
+// Compare's result, the reference's lines (Lines.bend), laid on the canvas:
+// their path data ("M x y", then steps "l dx dy") in the pixels of the
+// reference as read, each point a pixel's middle, through the path's scale
+// and the fit's matrix: the points in the canvas's own pixels
+const linesOn = (page) => page.$eval(".view g.lines", (g) => {
+  const m = /matrix\(([^)]*)\)/.exec(g.getAttribute("transform"))[1].split(" ").map(Number);
+  const p = g.querySelector("path.line"), k = +/scale\(([-\d.e]+)\)/.exec(p.getAttribute("transform"))[1];
+  const out = [];
+  let x = 0, y = 0;
+  for (const t of p.getAttribute("d").matchAll(/([Ml])(-?\d+) (-?\d+)/g)) {
+    if (t[1] === "M") { x = +t[2]; y = +t[3]; } else { x += +t[2]; y += +t[3]; }
+    const u = k * (x + 0.5), v = k * (y + 0.5);
+    out.push([m[0] * u + m[2] * v + m[4], m[1] * u + m[3] * v + m[5]]);
+  }
+  return { pts: out, lines: (p.getAttribute("d").match(/M/g) || []).length, chars: p.getAttribute("d").length };
+});
+// the lines alone, white on black, at the canvas's own size (the result's
+// SVG without the canvas and its dimming), as a PNG file: what the
+// agreement with the lines drawn by hand is measured on (probe/agree.sh)
+const linesPng = async (page, file) => {
+  const url = await page.evaluate(async () => {
+    const svg = document.querySelector(".view .marks svg").cloneNode(true);
+    svg.querySelectorAll("image, rect.dim").forEach((e) => e.remove());
+    svg.querySelectorAll("path.line").forEach((e) => e.setAttribute("stroke", "#fff"));
+    const [, , W, H] = svg.getAttribute("viewBox").split(" ").map(Number);
+    svg.setAttribute("width", W);
+    svg.setAttribute("height", H);
+    const img = new Image();
+    img.src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(new XMLSerializer().serializeToString(svg));
+    await img.decode();
+    const c = document.createElement("canvas");
+    c.width = W;
+    c.height = H;
+    const g = c.getContext("2d");
+    g.fillStyle = "#000";
+    g.fillRect(0, 0, W, H);
+    g.drawImage(img, 0, 0, W, H);
+    return c.toDataURL("image/png");
+  });
+  writeFileSync(file, Buffer.from(url.split(",")[1], "base64"));
+};
+// The user's own outlines of 12-08 (his screenshot of the result): on the
+// default reference (web/default/ref.jpg, 801 x 1397), a loop round the
+// man and the baby he holds; on the default canvas straightened (1682 x
+// 2097), his canvas's outline as it was drawn, read off the screenshot
+const DAD = [[159, 53], [400, 76], [415, 461], [506, 287], [672, 287], [748, 483], [795, 800], [763, 1103], [687, 1390], [189, 1390], [204, 1072], [15, 770], [15, 529], [143, 423], [68, 196]];
+const DADCAN = [[391, 145], [473, 100], [600, 82], [764, 82], [818, 109], [845, 173], [855, 291], [851, 382], [827, 473], [809, 564], [785, 618], [800, 673], [855, 687], [955, 691], [991, 745], [1036, 773], [1027, 600], [1036, 520], [1064, 464], [1127, 436], [1200, 433], [1273, 455], [1327, 500], [1355, 545], [1364, 618], [1355, 682], [1382, 764], [1436, 836], [1482, 891], [1509, 945], [1509, 1036], [1491, 1182], [1464, 1273], [1500, 1382], [1491, 1473], [1445, 1527], [1382, 1564], [1342, 1618], [1318, 1709], [1336, 1773], [1400, 1818], [1436, 1891], [1427, 1945], [1373, 2018], [1318, 2082], [1255, 2091], [850, 2091], [436, 2091], [436, 2018], [433, 1818], [436, 1600], [445, 1527], [473, 1509], [418, 1436], [373, 1327], [309, 1182], [282, 1073], [264, 1018], [273, 873], [327, 782], [391, 727], [445, 673], [464, 600], [455, 545], [415, 491], [373, 391], [355, 273], [364, 182]];
+const dadCan = ([w, h]) => DADCAN.map(([x, y]) => [Math.round(x * w / 1682), Math.round(y * h / 2097)]);
+// a slider under the result set to v (as a finger or the mouse would leave
+// it: its value, then its input event)
+const knob = (page, tag, v) => page.$eval(`input[data-knob="${tag}"]`, (i, v) => { i.value = String(v); i.dispatchEvent(new Event("input", { bubbles: true })); }, v);
 const loopsOf = (slot) => p.$$eval('#m-' + slot + ' path', (ps) => ps.map((x) => x.getAttribute("d")));
 const draw = async (w, h, shapes) => {
   const q = await (await browser.newContext({ deviceScaleFactor: 1 })).newPage();
@@ -332,10 +394,37 @@ try {
       want("the turn told", !!told && Math.abs(+told[1] - TURN) <= 0.5, r.sayCompare);
     }
   }
-  await shot("5-compare-outlines");
+  // the result: the reference's lines over the canvas, the covers' outlines
+  // not shown (the user, 12-08: they only choose where to trace)
+  await p.waitForSelector(".view path.line", { timeout: 30000 });
+  r.msLines = Date.now() - t1;
+  r.modeShown = await p.$eval(".view", (v) => v.className);
+  want("the result is the lines", /\blines\b/.test(r.modeShown), r.modeShown);
+  r.outlinesInResult = await p.$$eval(".view .edge, .view .tint, .view .ghost", (es) => es.length);
+  want("no outlines in the result", r.outlinesInResult === 0, r.outlinesInResult);
+  if (!given && !loops) {
+    // the reference's lines land on the canvas's figure: its edges are the
+    // reference's under the same scale, turn and move, so each point of
+    // the lines is near an edge of the body or the arm as drawn there
+    // (the figure's outline is a stroke 3 pixels wide, 4.5 on the canvas:
+    // a line runs along one side of it; and the fit is within what a
+    // phone's pixels allow): on average within 5 canvas pixels, nine in
+    // ten within 8 (about 1% of the canvas's width)
+    const L = await linesOn(p);
+    const dists = L.pts.map((q) => Math.min(toEdge(body.map(sim), q), toEdge(arm.map(sim), q))).sort((a, b) => a - b);
+    r.linesOnFigure = { lines: L.lines, points: dists.length, mean: dists.reduce((a, b) => a + b, 0) / Math.max(dists.length, 1), p90: dists[Math.floor(dists.length * 0.9)] };
+    want("the lines land on the canvas's figure", dists.length > 200 && r.linesOnFigure.mean <= 5 && r.linesOnFigure.p90 <= 8, r.linesOnFigure);
+  }
+  await shot("5-compare-lines");
+  await p.click(".tab >> text=Outlines");
+  r.outlines = await p.$$eval(".view .edge", (es) => es.length);
+  want("the outlines on their own tab", r.outlines === 2, r.outlines);
+  await shot("5b-compare-outlines");
   await p.click(".tab >> text=Ghost");
   r.ghost = await p.$$eval(".view .ghost", (g) => g.map((x) => x.getAttribute("mask")));
   want("a ghost cut to the outline", r.ghost.length === 1 && r.ghost[0] === "url(#cut)", r.ghost);
+  r.ghostEdges = await p.$$eval(".view .edge", (es) => es.length);
+  want("no outlines over the ghost", r.ghostEdges === 0, r.ghostEdges);
   await shot("6-ghost");
   await p.click(".tab >> text=Difference");
   await shot("7-difference");
@@ -410,8 +499,7 @@ const phone = async () => {
   await q.waitForFunction(() => { const i = document.querySelector("#photo-ref"); return i.complete && i.naturalWidth > 0; });
   // the reference (web/default/ref.jpg, 801 x 1397): a loop round the man
   // and the baby he holds, as the user drew it
-  const dad = [[159, 53], [400, 76], [415, 461], [506, 287], [672, 287], [748, 483], [795, 800], [763, 1103], [687, 1390], [189, 1390], [204, 1072], [15, 770], [15, 529], [143, 423], [68, 196]];
-  R.ref = await finger("#photo-ref", closed(dad));
+  R.ref = await finger("#photo-ref", closed(DAD));
   want("phone: the finger starts on the reference", R.ref.under === "photo-ref", R.ref);
   await q.waitForTimeout(200);
   R.tabs1 = await tabs();
@@ -455,12 +543,13 @@ const phone = async () => {
   want("phone: Next shows the canvas", R.shown4.length === 1 && R.shown4[0] === "can", R.shown4);
   want("phone: the canvas's turn is said", /on the canvas/.test(R.said4), R.said4);
   await sh("4-canvas");
-  // the canvas (the default, straightened): snap off, so the loop stays
-  // as the finger drew it and its points can be checked against the
-  // finger's (each within 12 of the canvas's pixels of the path drawn)
+  // the canvas (the default, straightened): the user's outline of it,
+  // snap off, so the loop stays as the finger drew it (it was drawn
+  // snapped) and its points can be checked against the finger's (each
+  // within 12 of the canvas's pixels of the path drawn)
   await tap(".snap");
   R.canNat = await q.$eval("#photo-can", (i) => [i.naturalWidth, i.naturalHeight]);
-  const box = [[0.25, 0.12], [0.75, 0.1], [0.82, 0.92], [0.2, 0.9]].map(([x, y]) => [Math.round(x * R.canNat[0]), Math.round(y * R.canNat[1])]);
+  const box = dadCan(R.canNat);
   R.can = await finger("#photo-can", closed(box));
   want("phone: the finger starts on the canvas", R.can.under === "photo-can", R.can);
   await q.waitForTimeout(200);
@@ -472,10 +561,32 @@ const phone = async () => {
   R.next5 = await next();
   want("phone: Compare open", R.next5.length === 1 && R.next5[0].on && /Compare/.test(R.next5[0].text), R.next5);
   await sh("5-canvas-outlined");
+  const t0 = Date.now();
   await tap(".bar .primary:not([disabled])");
   await q.waitForSelector(".view .fitted", { timeout: 20000 });
+  R.tracing = await q.textContent(".compare .say");
+  // the result: the reference's lines, traced on the phone (WebKit)
+  await q.waitForSelector(".view path.line", { timeout: 60000 });
+  R.msLines = Date.now() - t0;
   R.compare = await q.textContent(".compare .say");
+  R.fitted = await q.$eval(".view .fitted", (g) => g.getAttribute("transform"));
+  R.lines = await linesOn(q).then((L) => ({ lines: L.lines, points: L.pts.length, chars: L.chars }));
+  R.outlinesInResult = await q.$$eval(".view .edge, .view .tint, .view .ghost", (es) => es.length);
+  want("phone: the result is the lines, no outlines", R.lines.lines > 50 && R.outlinesInResult === 0, [R.lines, R.outlinesInResult]);
   await sh("6-compare");
+  await q.locator(".view").screenshot({ path: join(out, "phone-7-result.png") });
+  await linesPng(q, join(out, "phone-lines.png"));
+  // the lines sized by hand: the Size slider to 97%, the fit's scale 0.97
+  // times as much; Reset puts it back
+  const scaleOf = async () => { const m = /matrix\(([^ ]+) ([^ ]+)/.exec(await q.$eval(".view .fitted", (g) => g.getAttribute("transform"))); return Math.hypot(+m[1], +m[2]); };
+  const s0 = await scaleOf();
+  await knob(q, "nsize", 97);
+  R.sized = (await scaleOf()) / s0;
+  want("phone: the size slider scales the lines", Math.abs(R.sized - 0.97) < 0.001, R.sized);
+  await sh("8-sized");
+  await tap("button:text-is(\"Reset\")");
+  R.reset = (await scaleOf()) / s0;
+  want("phone: Reset puts them back", Math.abs(R.reset - 1) < 0.0001, R.reset);
   await c.close();
   return R;
 };
@@ -485,7 +596,7 @@ const phone = async () => {
 // Screenshots: desk-*.png
 const desk = async () => {
   const R = {};
-  const c = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+  const c = await browser.newContext({ viewport: { width: 1280, height: 900 }, deviceScaleFactor: 2 });
   c.setDefaultTimeout(10000);
   const q = await c.newPage();
   q.on("pageerror", (e) => log.push("desk pageerror: " + e.message));
@@ -511,7 +622,9 @@ const desk = async () => {
   await q.waitForFunction(() => ["ref", "can"].every((s) => { const i = document.querySelector("#photo-" + s); return i.complete && i.naturalWidth > 0; }));
   R.boxes = await q.$$eval("#photo-ref, #photo-can", (is) => is.map((i) => { const b = i.getBoundingClientRect(); return [Math.round(b.left), Math.round(b.right), Math.round(b.width)]; }));
   want("desk: both pictures, side by side", R.boxes.length === 2 && R.boxes.every((x) => x[2] > 100) && R.boxes[0][1] <= R.boxes[1][0], R.boxes);
-  await mloop("#photo-ref", [[150, 60], [700, 300], [760, 1300], [200, 1350]]);
+  // the user's outlines (see DAD): the reference's snapped, the canvas's
+  // as he left it (snap off)
+  await mloop("#photo-ref", DAD);
   await q.waitForTimeout(150);
   R.next1 = await q.$$eval(".bar .primary", (bs) => bs.map((b) => b.textContent + (b.disabled ? " (off)" : "")));
   want("desk: Next to the canvas", R.next1.length === 1 && /Next: the canvas/.test(R.next1[0]) && !/off/.test(R.next1[0]), R.next1);
@@ -520,12 +633,57 @@ const desk = async () => {
   want("desk: the canvas marked", R.on.length === 1 && R.on[0] === "can", R.on);
   await q.screenshot({ path: join(out, "desk-1-outline.png") });
   const cn = await q.$eval("#photo-can", (i) => [i.naturalWidth, i.naturalHeight]);
-  await mloop("#photo-can", [[0.2, 0.1], [0.8, 0.1], [0.8, 0.9], [0.2, 0.9]].map(([x, y]) => [x * cn[0], y * cn[1]]));
+  await q.click(".snap");
+  await mloop("#photo-can", dadCan(cn));
   await q.waitForTimeout(150);
+  const t0 = Date.now();
   await q.click("text=Compare →");
   await q.waitForSelector(".view .fitted", { timeout: 20000 });
+  await q.waitForSelector(".view path.line", { timeout: 60000 });
+  R.msLines = Date.now() - t0;
+  R.canNat = cn;
   R.compare = await q.textContent(".compare .say");
+  R.fitted = await q.$eval(".view .fitted", (g) => g.getAttribute("transform"));
+  R.lines = await linesOn(q).then((L) => ({ lines: L.lines, points: L.pts.length, chars: L.chars }));
+  R.outlinesInResult = await q.$$eval(".view .edge, .view .tint, .view .ghost", (es) => es.length);
+  want("desk: the result is the lines, no outlines", R.lines.lines > 50 && R.outlinesInResult === 0, [R.lines, R.outlinesInResult]);
   await q.screenshot({ path: join(out, "desk-2-compare.png") });
+  await q.locator(".view").screenshot({ path: join(out, "desk-3-result.png") });
+  await linesPng(q, join(out, "desk-lines.png"));
+  // the mouse drags the lines: as far as it goes (in the canvas's pixels),
+  // the same way
+  const fitOf = async () => (/matrix\(([^)]*)\)/.exec(await q.$eval(".view .fitted", (g) => g.getAttribute("transform")))[1].split(" ").map(Number));
+  const f0 = await fitOf();
+  const vb = await q.locator(".view").boundingBox(), kc = cn[0] / vb.width;
+  await q.mouse.move(vb.x + vb.width * 0.5, vb.y + vb.height * 0.4);
+  await q.mouse.down();
+  await q.mouse.move(vb.x + vb.width * 0.5 + 40, vb.y + vb.height * 0.4 + 30, { steps: 8 });
+  await q.mouse.up();
+  const f1 = await fitOf();
+  R.dragged = { want: [40 * kc, 30 * kc], got: [f1[4] - f0[4], f1[5] - f0[5]], scale: Math.hypot(f1[0], f1[1]) / Math.hypot(f0[0], f0[1]) };
+  want("desk: a drag moves the lines with it", Math.abs(R.dragged.got[0] - R.dragged.want[0]) <= 2 * kc && Math.abs(R.dragged.got[1] - R.dragged.want[1]) <= 2 * kc && Math.abs(R.dragged.scale - 1) < 1e-4, R.dragged);
+  await q.click("button:text-is(\"Reset\")");
+  const f2 = await fitOf();
+  want("desk: Reset puts them back", f2.every((v, i) => Math.abs(v - f0[i]) < 1e-3), [f0, f2]);
+  // With TARGET_FIT ("ax ay bx by": a fit of the reference onto this
+  // straightened canvas, as the lines drawn by hand on 12-05 were laid,
+  // carried to it), the sliders are set to bring the page's fit there,
+  // as the user would by hand, and the result saved again (aligned)
+  if (process.env.TARGET_FIT) {
+    const [tx, ty, tbx, tby] = process.env.TARGET_FIT.split(" ").map(Number);
+    const [ax, ay, , , bx, by] = f0, cx = cn[0] / 2, cy = cn[1] / 2;
+    // target = c + q (f0 - c) + d: q = t.a / f0.a, d = t.b - c - q (f0.b - c)
+    const n2 = ax * ax + ay * ay, qx = (tx * ax + ty * ay) / n2, qy = (ty * ax - tx * ay) / n2;
+    const dx = tbx - cx - (qx * (bx - cx) - qy * (by - cy)), dy = tby - cy - (qy * (bx - cx) + qx * (by - cy));
+    R.aligned = { size: 100 * Math.hypot(qx, qy), turn: Math.atan2(qy, qx) * 180 / Math.PI, across: 100 * dx / cn[0], down: 100 * dy / cn[1] };
+    await knob(q, "nsize", R.aligned.size.toFixed(1));
+    await knob(q, "nturn", R.aligned.turn.toFixed(1));
+    await knob(q, "nacross", R.aligned.across.toFixed(1));
+    await knob(q, "ndown", R.aligned.down.toFixed(1));
+    R.aligned.fit = await fitOf();
+    await q.locator(".view").screenshot({ path: join(out, "desk-4-aligned.png") });
+    await linesPng(q, join(out, "desk-lines-aligned.png"));
+  }
   await c.close();
   return R;
 };

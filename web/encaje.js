@@ -22,6 +22,12 @@
 // The answer comes on the images channel as "can W H url" ("can busy"
 // first, "can fail" if it cannot be done), and the snap reads "can" from it.
 //
+// pixels (Lines.bend asks, as Compare opens): "slot W H" -> the slot's
+// picture drawn W x H, its colours as "W H " then three characters a pixel
+// ('0' + each channel, 8 bits), row by row; "fail" if there is none. Answered
+// a frame later (the page shows it is tracing first); what is traced is
+// Lines.bend's.
+//
 // samples (Blob.bend's snap asks): "slot x y x y ..." (the picture's own
 // pixels) -> "slot " and, for each place, its colour as three characters
 // '0'..'o' (6 bits a channel), read bilinearly from a copy of the picture at
@@ -147,9 +153,44 @@ const warp = (src, W, H, m) => {
   return c;
 };
 
+// a picture as text: three characters a pixel (see pixels above)
+const asText = (src, W, H) => {
+  const c = document.createElement("canvas");
+  c.width = W;
+  c.height = H;
+  const g = c.getContext("2d", { willReadFrequently: true });
+  g.drawImage(src, 0, 0, W, H);
+  const d = g.getImageData(0, 0, W, H).data, n = W * H, parts = [];
+  const buf = new Uint16Array(3 * 4096);
+  for (let i = 0; i < n; i += 4096) {
+    const m = Math.min(4096, n - i);
+    for (let j = 0; j < m; j++) {
+      const o = (i + j) * 4;
+      buf[3 * j] = 48 + d[o];
+      buf[3 * j + 1] = 48 + d[o + 1];
+      buf[3 * j + 2] = 48 + d[o + 2];
+    }
+    parts.push(String.fromCharCode.apply(null, buf.subarray(0, 3 * m)));
+  }
+  return W + " " + H + " " + parts.join("");
+};
+
 export const host = {
   images: (_arg, done) => {
     told = done;
+  },
+  pixels: (arg, done) => {
+    const t = arg.split(" "), src = full[t[0]], W = +t[1], H = +t[2];
+    setTimeout(() => {
+      if (!src || !(W > 0 && H > 0)) return done("fail");
+      let s;
+      try {
+        s = asText(src, W, H);
+      } catch (e) {
+        return done("fail");
+      }
+      done(s);
+    }, 30);
   },
   warp: (arg) => {
     const t = arg.split(" "), src = full.raw;

@@ -85,6 +85,43 @@ how it's turned are not errors.
   measurement, not a law. probe/Turn.bend: covers turned 3.8183° are fit at
   3.8197° (a 300-point loop) and 3.8033° (an L of six corners).
 
+## The result: the reference's lines
+
+The user, 12-08, of the result that showed the two covers' outlines: "much
+less useful than what you made for me by hand. The blue and pink outline is
+just a tool to define what subarea needs the tracing, not something to show
+in the last result." What was made by hand (12-05,
+`~/Pictures/encaje/outline-2026-12-05-v3.png`) is the reference's own edges
+(the outer shell, and inside it the hairline, the elbow and its inner fold,
+the shoulder), laid over the canvas, dimmed, in cyan. So:
+
+- `lines(cover, reference)`: the reference's edges inside the cover grown
+  by 1% of its longer side (its own edge, where the snap put the loop,
+  falls inside), as polylines in the reference's pixels (`Lines.bend`:
+  luminance, a Gaussian of σ ≈ 2.4 pixels as six rounds of 1 4 6 4 1,
+  Sobel, thinning along the gradient, hysteresis between 1.3 and 3.5 times
+  the picture's mean gradient, walked into lines, specks under 6 places
+  dropped). The thresholds are the whole picture's, so what is a line where
+  the cover is does not hang on how the cover was drawn. A measurement in
+  integers and F32, not a law; probe/Lines.bend checks a worked picture.
+- The result is `map(fit, lines)` over the canvas: the covers choose where
+  the lines are traced and set the fit; they are not drawn (the Outlines
+  view still shows them, to check the fit).
+- Measured (12-08, the default pair, outlined as the user outlined it,
+  `probe/agree.sh`): laid by the hand-made fit (15 landmarks, least
+  squares), the page's lines and the hand-made ones agree, 84% of the hand's
+  line pixels with one of the page's within 3 pixels, 88% the other way.
+  Laid by the blob fit they agree 33% and 36% (63% and 67% within 10
+  pixels): the blob fit is 3% larger and 2° turned from the landmarks'.
+  Other automatic fits tried (12-08, scratch, not kept) do no better: the
+  covers' most overlap (scale within 0.1% of the landmarks' but 33 pixels
+  too high, 33% within 3 pixels), their most overlap within both pictures'
+  frames (3% larger again), the lines onto the canvas's own edges (a
+  chamfer search: 1-3% smaller, 24-36%). The painting's own proportions,
+  which it is checking, pull each of them its own way. So the fit stays the covers'
+  and the user moves it the rest by hand (four sliders: across, down, size,
+  turn; with a mouse, a drag), as the landmarks were put by hand.
+
 ## Traces as epicycles (Fourier)
 
 The user, 12-05: "There is some work on the FFT and epicycles to draw traces

@@ -155,6 +155,19 @@ button:disabled { opacity: .45; cursor: default; }
 .fade.off { visibility: hidden; }
 .fade input { flex: 1; max-width: 320px; accent-color: var(--accent); }
 .view > img { visibility: hidden; }
+/* the result: the mouse drags the lines; the sliders under it move, size
+   and turn them (a finger scrolls the page) */
+.compare { --tall: 82vh; }
+@supports (height: 1svh) { .compare { --tall: 82svh; } }
+.view { cursor: grab; margin: 0 auto; }
+.nudge { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 18px; margin: 12px 0 0; }
+.nudge .tip { flex-basis: 100%; margin: 0; color: var(--ink-2); font-size: 14px; }
+.knob { display: inline-flex; align-items: center; gap: 8px; font-size: 14px; color: var(--ink-2); }
+.knob span { min-width: 3.4em; }
+.knob input { width: 130px; accent-color: var(--accent); }
+.knob output { min-width: 3.4em; font-variant-numeric: tabular-nums; color: var(--ink); }
+.nudge button { border: 1px solid var(--rule); background: var(--paper-2); color: var(--ink-2); border-radius: 10px; padding: 8px 12px; font-size: 14px; font-weight: 550; cursor: pointer; }
+.compare.tracing .view { opacity: .75; }
 .view .ghost { opacity: var(--ghost); }
 .view.diff .ghost { mix-blend-mode: difference; }
 .rows { margin: 0; padding: 0; list-style: none; display: grid; gap: 6px; }

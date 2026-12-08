@@ -13,9 +13,15 @@ brush adds to the cover or takes from it. A phone shows one picture at a
 time: once one is outlined, Next (and its tab) goes on to the other. encaje
 scales the reference's
 cover to the canvas's area, centres it on the canvas's, turns it to where
-the two overlap most, and shows the two outlines over the canvas (or the
-reference itself, cut to its cover), with the share of area they have in
-common: where they part, the proportions differ.
+the two overlap most, and shows the reference's own lines over the canvas,
+dimmed: its edges inside its cover (the outer shell and the lines within:
+hairline, folds, elbow), traced, in cyan. The covers only say where to
+trace; the result does not show them. Where your painting's lines part
+from the cyan ones, the proportions differ. If the lines do not sit where
+you want them (eyes on eyes), the sliders under the picture move, size and
+turn them (with a mouse, drag the picture). The other views: the reference
+itself cut to its cover (Ghost, Difference), and the two covers' outlines
+with the share of area they have in common (Outlines).
 
 - `Z.bend`, `Q.bend`: exact integers (16-bit limbs) and rationals (normal form).
 - `Blob.bend`: covers (loops and brush strokes, in order), their area and
@@ -24,6 +30,10 @@ common: where they part, the proportions differ.
   overlap), and the snap
   of a loop onto the edges (colour change along its normals, offsets chosen
   by dynamic programming round the loop).
+- `Lines.bend`: the reference's lines: its luminance smoothed, Sobel,
+  thinned and kept as Canny does (thresholds from the picture's mean
+  gradient), only inside the reference's cover grown by 1% of its longer
+  side, walked into SVG path data.
 - `Flat.bend`: the canvas's photo straightened: its four corners onto a
   rectangle's (a projective map, Heckbert's square to quad), the
   rectangle's shape as typed or as the photo shows it (Zhang & He); the
@@ -46,3 +56,5 @@ reference and the canvas the page was built against.
     probe/page.sh OUT      # the page end to end in WebKit as an iPhone 13
                            # (with touch) and on a desktop; PAGE_URL=... for
                            # the live site
+    probe/agree.sh LINES HAND OUT  # the result's lines against the ones
+                           # drawn by hand on 12-05 (ImageMagick)
