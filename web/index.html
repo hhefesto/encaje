@@ -88,6 +88,7 @@ button:disabled { opacity: .45; cursor: default; }
 .tabs { display: inline-flex; padding: 3px; gap: 2px; margin-bottom: 12px; border-radius: 12px; background: var(--paper-2); }
 .tab { border: 0; background: transparent; color: var(--ink-2); padding: 8px 16px; border-radius: 9px; font-size: 14.5px; font-weight: 550; cursor: pointer; }
 .tab.on { background: var(--card); color: var(--ink); box-shadow: 0 1px 3px rgba(0,0,0,.12); }
+.tab.go { background: var(--accent); color: #fff; }
 .panes { display: grid; gap: 12px; }
 .pane { position: relative; border-radius: 12px; overflow: hidden; background: var(--paper-2); touch-action: manipulation; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
 .pane img { display: block; width: 100%; height: auto; cursor: crosshair; }
@@ -109,7 +110,8 @@ button:disabled { opacity: .45; cursor: default; }
 /* outlines: a finger on a picture draws (no scrolling, no zoom) */
 .blobs { --tall: 60vh; }
 @supports (height: 1svh) { .blobs { --tall: 60svh; } }
-.blobs .pane { max-height: none; overflow: hidden; touch-action: none; }
+/* (beside a picture narrower than its pane, a finger scrolls the page) */
+.blobs .pane { max-height: none; overflow: hidden; touch-action: pan-y; overscroll-behavior: auto; }
 .blobs .zoomer { margin: 0 auto; }
 .pins.blobs .bar { position: static; margin: 14px 0 0; padding: 0; background: none; border: 0; -webkit-backdrop-filter: none; backdrop-filter: none; }
 .blobs .pane img { touch-action: none; }

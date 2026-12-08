@@ -9,7 +9,9 @@ closed loops (blobs) that cover the subject: one round
 the whole of it will do, and parts that stick out (an arm) can get loops of
 their own, which join where they overlap. A loop goes onto the picture's
 edges near it as the finger lifts (snap, which can be turned off), and a
-brush adds to the cover or takes from it. encaje scales the reference's
+brush adds to the cover or takes from it. A phone shows one picture at a
+time: once one is outlined, Next (and its tab) goes on to the other. encaje
+scales the reference's
 cover to the canvas's area, centres it on the canvas's, turns it to where
 the two overlap most, and shows the two outlines over the canvas (or the
 reference itself, cut to its cover), with the share of area they have in
@@ -42,3 +44,5 @@ reference and the canvas the page was built against.
     nix run                # serves it on 127.0.0.1:8097
     nix flake check        # modules, worked values, the laws (in parallel)
     probe/page.sh OUT      # the page end to end in WebKit as an iPhone 13
+                           # (with touch) and on a desktop; PAGE_URL=... for
+                           # the live site

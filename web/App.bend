@@ -18,7 +18,9 @@ import ../Flat.bend as F
 #                 be turned off); a brush then adds to the cover or takes
 #                 from it. One loop round the whole subject will do; more
 #                 loops add parts that stick out (an arm, a hand), and where
-#                 they overlap they join
+#                 they overlap they join. A phone shows one picture at a
+#                 time: once the one shown has its outline and the other
+#                 not, the bar's Next goes on to the other
 #   4 Compare     the reference's cover, scaled to the canvas's area,
 #                 centred on it and turned to where the two overlap most
 #                 (Blob.bend's fit), over the canvas: its outline, or the
@@ -57,8 +59,9 @@ type Fl is Data:
 # Clear act on; pen: the picture a loop or stroke is being drawn on (0 none,
 # 1 reference, 2 canvas), live: its points so far, last first; mode: what
 # Compare shows ("outline", "ghost", "diff"); busy: the slot a picture is
-# being read for ("": none); note: a passing message; tl: the tools; fl:
-# the straightening, and the fit
+# being read for ("": none); note: a passing message (on the outline step
+# said in the card, in place of what to do: see outline.told); tl: the
+# tools; fl: the straightening, and the fit
 type S is Data:
   S{+step: U32, +ref: Img, +can: Img, +br: List<&2, B.Op>, +bc: List<&2, B.Op>, +side: U32, +pen: U32, +live: List<&2, B.P>, +mode: String, +busy: String, +note: String, +tl: T, +fl: Fl}
 
@@ -155,10 +158,12 @@ def s.go(s: S, +k: U32) -> S:
     case S{st, rf, cv, +br, +bc, sd, pn, lv, md, bz, no, tl, fl}:
       S{k, rf, cv, br, bc, sd, 0, [], md, bz, "", tl, fl.fit(U32.is_eq(k, 4), fl, br, bc)}
 
+# the picture shown for drawing (a tab, or Next on the outline step): what
+# was said of the other one goes
 def s.side(s: S, +k: U32) -> S:
   match s:
     case S{st, rf, cv, br, bc, sd, pn, lv, md, bz, no, tl, fl}:
-      S{st, rf, cv, br, bc, k, 0, [], md, bz, no, tl, fl}
+      S{st, rf, cv, br, bc, k, 0, [], md, bz, "", tl, fl}
 
 def s.mode(s: S, +m: String) -> S:
   match s:
@@ -452,10 +457,19 @@ def on.move(s: S, +v: String) -> S & W.Next:
 def big(+lv: List<&2, B.P>, +i: Img) -> Bool:
   Bool.and(Nat.is_ge(List.length(&2, B.P, lv), 3n), F32.is_ge(F32.mul(400.0, B.cov.area(B.cover([B.Loop{lv}]))), F32.mul(U32.to_f32(img.w(i)), U32.to_f32(img.h(i)))))
 
+# (the first loop: nothing; the outline step's own words say what next)
 def up.say(+side: U32, +n: U32) -> String:
   Bool.pick(String, U32.is_eq(n, 1),
-    "The " ++ side.name(side) ++ " has its outline. Touch it up with the brush, or add loops for parts that stick out: they join.",
-    "The " ++ side.name(side) ++ " has " ++ U32.show(n) ++ " loops and strokes.")
+    "",
+    "The " ++ side.name(side) ++ " has " ++ U32.show(n) ++ " loops and strokes; where they overlap they join.")
+
+# a slip: a tap (under three points: the finger hardly moved) or a loop too
+# small, as a swipe to scroll the page makes (the picture does not scroll:
+# a finger on it draws)
+def slip.say(lv: List<&2, B.P>) -> String:
+  Bool.pick(String, Nat.is_ge(List.length(&2, B.P, lv), 3n),
+    "That loop was too small. Draw round the whole subject and lift your finger to close it. To scroll the page, swipe outside the picture.",
+    "A tap does not make a loop: keep your finger on the picture, draw round the whole subject, then lift it.")
 
 def side.put(+side: U32, +o: B.Op, os: List<&2, B.Op>, put: Bool) -> List<&2, B.Op>:
   match put:
@@ -476,7 +490,7 @@ def snap.fx(on: Bool, +side: U32, +i: Img, +lv: List<&2, B.P>) -> List<&2, W.Eff
 def up.loop(keep: Bool, s: S) -> S & W.Next:
   match keep s:
     case False{} S{st, rf, cv, br, bc, sd, pn, lv, md, bz, no, tl, fl}:
-      (S{st, rf, cv, br, bc, sd, 0, [], md, bz, "That loop was too small. Draw round the whole subject and lift your finger to close it.", tl, fl}, W.Draw{[]})
+      (S{st, rf, cv, br, bc, sd, 0, [], md, bz, slip.say(lv), tl, fl}, W.Draw{[]})
     case True{} S{st, +rf, +cv, +br, +bc, +sd, pn, +lv, md, bz, no, +tl, fl}:
       (S{st, rf, cv, side.put(sd, B.Loop{lv}, br, is_ref(sd)), side.put(sd, B.Loop{lv}, bc, Bool.not(is_ref(sd))), sd, 0, [], md, bz, up.say(sd, (ops.n(Bool.pick(List<&2, B.Op>, is_ref(sd), br, bc)) + 1 : U32)), tl, fl}, W.Draw{snap.fx(t.snap(tl), sd, Bool.pick(Img, is_ref(sd), rf, cv), lv)})
 
@@ -959,8 +973,11 @@ def canvas.go(+cv: Img, +fl: Fl, +busy: String, has_raw: Bool, has_can: Bool) ->
 def canvas.step(+cv: Img, +fl: Fl, +busy: String) -> W.Html:
   canvas.go(cv, fl, busy, img.has(fl.raw(fl)), img.has(cv))
 
-def tab(+side: U32, +k: U32, +label: String, +n: U32) -> W.Html:
-  W.el("button", [W.Prop{"type", "button"}, W.cls(Bool.pick(String, U32.is_eq(side, k), "tab on", "tab")), W.On{"click", "side:" ++ U32.show(k)}], [W.text(label ++ Bool.pick(String, U32.is_eq(n, 0), "", " ✓"))])
+# a picture's tab (phones: one picture shows at a time); go: the way on,
+# the other picture's tab once the one shown has its outline and it not
+# (it stands out: it sits just over the picture, where the eye is)
+def tab(+side: U32, +k: U32, +label: String, +n: U32, +go: Bool) -> W.Html:
+  W.el("button", [W.Prop{"type", "button"}, W.cls(Bool.pick(String, U32.is_eq(side, k), "tab on", Bool.pick(String, go, "tab go", "tab"))), W.On{"click", "side:" ++ U32.show(k)}], [W.text(label ++ Bool.pick(String, U32.is_eq(n, 0), Bool.pick(String, go, " →", ""), " ✓"))])
 
 def tool.btn(+cur: U32, +k: U32, +label: String) -> W.Html:
   W.el("button", [W.Prop{"type", "button"}, W.cls(Bool.pick(String, U32.is_eq(cur, k), "tab on", "tab")), W.Prop{"data-tool", U32.show(k)}, W.On{"click", "tool:" ++ U32.show(k)}], [W.text(label)])
@@ -980,20 +997,41 @@ def size.view(+t: T) -> W.Html:
 def snap.view(+t: T) -> W.Html:
   W.el("button", [W.Prop{"type", "button"}, W.cls(Bool.pick(String, t.snap(t), "snap on", "snap")), W.Prop{"aria-pressed", Bool.pick(String, t.snap(t), "true", "false")}, W.On{"click", "snapon"}], [W.text(Bool.pick(String, t.snap(t), "Snap to edges ✓", "Snap to edges"))])
 
+def side.other(+side: U32) -> U32:
+  Bool.pick(U32, is_ref(side), 1, 0)
+
 # (nothing above the pictures changes while a loop is drawn: the page would
 # move under the finger)
 def outline.say(+side: U32, +nr: U32, +nc: U32) -> String:
   Bool.pick(String, U32.is_eq(Bool.pick(U32, is_ref(side), nr, nc), 0),
     "Draw one closed loop round the whole subject on the " ++ side.name(side) ++ ". It goes onto the picture's edges as you lift your finger; then touch it up with the brush.",
   Bool.pick(String, U32.is_eq(Bool.pick(U32, is_ref(side), nc, nr), 0),
-    "Now the same subject on the " ++ side.name(Bool.pick(U32, is_ref(side), 1, 0)) ++ ".",
+    "The " ++ side.name(side) ++ " has its outline. Now the same subject on the " ++ side.name(side.other(side)) ++ ".",
     "Touch up with the brush (+ adds, − takes away), add loops, or compare. Undo takes the last loop or stroke away."))
 
-def outline.view(+rf: Img, +cv: Img, +br: List<&2, B.Op>, +bc: List<&2, B.Op>, +side: U32, +pen: U32, +lv: List<&2, B.P>, +t: T) -> W.Html:
+# what the outline step says: what just happened (the note: a slip, the
+# loops counted, ...), else what to do. It is said here, at the top of the
+# card, by the pictures: the page's note, above the card, is scrolled off a
+# phone's screen once the picture is in view (the user, 12-08: "I got to
+# that screen and couldn't get to the next step")
+def outline.told(+no: String, +side: U32, +nr: U32, +nc: U32) -> String:
+  Bool.pick(String, String.eq(no, ""), outline.say(side, nr, nc), no)
+
+# the way on: both outlined, Compare; the picture shown outlined and the
+# other not, on to the other (a phone shows one picture at a time: the
+# tabs alone were too easily missed); else Compare, not yet
+def outline.next(+side: U32, +nr: U32, +nc: U32) -> W.Html:
+  Bool.pick(W.Html, Bool.and(U32.is_ne(nr, 0), U32.is_ne(nc, 0)),
+    btn("go:4", "primary", "Compare →"),
+  Bool.pick(W.Html, U32.is_ne(Bool.pick(U32, is_ref(side), nr, nc), 0),
+    btn("side:" ++ U32.show(side.other(side)), "primary next", "Next: the " ++ side.name(side.other(side)) ++ " →"),
+    btn.if(False{}, "go:4", "primary", "Compare →")))
+
+def outline.view(+rf: Img, +cv: Img, +br: List<&2, B.Op>, +bc: List<&2, B.Op>, +side: U32, +pen: U32, +lv: List<&2, B.P>, +t: T, +no: String) -> W.Html:
   W.el("section", [W.cls("pins blobs")],
-    [W.el("p", [W.cls("say")], [W.text(outline.say(side, ops.n(br), ops.n(bc)))]),
+    [W.el("p", [W.cls("say"), W.Prop{"role", "status"}], [W.text(outline.told(no, side, ops.n(br), ops.n(bc)))]),
      W.el("div", [W.cls("tools")],
-       [W.el("div", [W.cls("tabs sides")], [tab(side, 0, "Reference", ops.n(br)), tab(side, 1, "Canvas", ops.n(bc))]),
+       [W.el("div", [W.cls("tabs sides")], [tab(side, 0, "Reference", ops.n(br), Bool.and(U32.is_ne(ops.n(bc), 0), U32.is_eq(ops.n(br), 0))), tab(side, 1, "Canvas", ops.n(bc), Bool.and(U32.is_ne(ops.n(br), 0), U32.is_eq(ops.n(bc), 0)))]),
         tools.view(t),
         size.view(t),
         snap.view(t)]),
@@ -1003,7 +1041,7 @@ def outline.view(+rf: Img, +cv: Img, +br: List<&2, B.Op>, +bc: List<&2, B.Op>, +
      W.el("div", [W.cls("bar")],
        [btn.if(U32.is_ne(ops.n(Bool.pick(List<&2, B.Op>, is_ref(side), br, bc)), 0), "undo", "", "Undo"),
         btn.if(U32.is_ne(ops.n(Bool.pick(List<&2, B.Op>, is_ref(side), br, bc)), 0), "clear", "", "Clear"),
-        btn.if(Bool.and(U32.is_ne(ops.n(br), 0), U32.is_ne(ops.n(bc), 0)), "go:4", "primary", "Compare →")])])
+        outline.next(side, ops.n(br), ops.n(bc))])])
 
 # Step 4: compare
 def mode.btn(+cur: String, +m: String, +label: String) -> W.Html:
@@ -1047,14 +1085,14 @@ def fl.ft(+f: Fl) -> Maybe<&2, B.Fit>:
 def compare(+rf: Img, +cv: Img, +br: List<&2, B.Op>, +bc: List<&2, B.Op>, +mode: String, m: Maybe<&2, B.Fit>) -> W.Html:
   compare.go(rf, cv, br, bc, mode, m)
 
-def body.go(+rf: Img, +cv: Img, +br: List<&2, B.Op>, +bc: List<&2, B.Op>, +side: U32, +pen: U32, +lv: List<&2, B.P>, +mode: String, +busy: String, +t: T, +fl: Fl, a: Bool, b: Bool, c: Bool) -> W.Html:
+def body.go(+rf: Img, +cv: Img, +br: List<&2, B.Op>, +bc: List<&2, B.Op>, +side: U32, +pen: U32, +lv: List<&2, B.P>, +mode: String, +busy: String, +t: T, +fl: Fl, +no: String, a: Bool, b: Bool, c: Bool) -> W.Html:
   match a b c:
     case True{} _ _:
       photo.step("ref", "ref.jpg", rf, String.eq(busy, "ref"), "The reference", "Photograph your model or the picture you are copying, or choose one from your library.", 2, "Next: the canvas →")
     case False{} True{} _:
       canvas.step(cv, fl, busy)
     case False{} False{} True{}:
-      outline.view(rf, cv, br, bc, side, pen, lv, t)
+      outline.view(rf, cv, br, bc, side, pen, lv, t, no)
     case False{} False{} False{}:
       compare(rf, cv, br, bc, mode, fl.ft(fl))
 
@@ -1063,8 +1101,8 @@ def view(s: S) -> W.Html:
     case S{+st, +rf, +cv, +br, +bc, +side, +pen, +lv, +mode, +busy, +no, +tl, +fl}:
       W.el("main", [W.cls("app s" ++ U32.show(st))],
         [head(st, img.has(rf), img.has(cv), Bool.and(U32.is_ne(ops.n(br), 0), U32.is_ne(ops.n(bc), 0))),
-         note(no),
-         body.go(rf, cv, br, bc, side, pen, lv, mode, busy, tl, fl, U32.is_eq(st, 1), U32.is_eq(st, 2), U32.is_eq(st, 3)),
+         note(Bool.pick(String, U32.is_eq(st, 3), "", no)),
+         body.go(rf, cv, br, bc, side, pen, lv, mode, busy, tl, fl, no, U32.is_eq(st, 1), U32.is_eq(st, 2), U32.is_eq(st, 3)),
          W.el("footer", [], [W.text("Photos stay on this device. The fit and the snapping run in Bend, here.")])])
 
 def step(s: S, i: W.Input) -> S & W.Out:

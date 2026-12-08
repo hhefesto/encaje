@@ -17,9 +17,12 @@
 // the snapped loops lie on the figure's edges. With LOOPS (a JSON file
 // {"ref": [[x, y], ...], "can": [...]}, the pictures' own pixels; the
 // canvas's corners left at the photo's own) those loops are drawn on the given
-// pictures, and the snapped outlines are reported. Screenshots of each step
-// go to OUTDIR. Prints a report; `fails` lists the checks that failed (none:
-// all well).
+// pictures, and the snapped outlines are reported. Without them, the phone's
+// path follows (by touch, the default pictures, on to the canvas by the
+// bar's Next: see `phone` below), and the desktop's (both pictures side by
+// side). Screenshots of each step go to OUTDIR. Prints a report; `fails`
+// lists the checks that failed (none: all well). With PAGE_URL in the
+// environment the page is that one (the live site), not DIST served here.
 import { createServer } from "node:http";
 import { readFileSync, existsSync, writeFileSync } from "node:fs";
 import { join, extname } from "node:path";
@@ -34,7 +37,7 @@ const server = createServer((q, a) => {
   a.end(readFileSync(f));
 });
 await new Promise((ok) => server.listen(0, "127.0.0.1", ok));
-const url = "http://127.0.0.1:" + server.address().port + "/";
+const url = process.env.PAGE_URL || "http://127.0.0.1:" + server.address().port + "/";
 
 const { webkit, devices } = await import(core + "/index.mjs");
 const browser = await webkit.launch({ headless: true });
@@ -260,7 +263,8 @@ try {
   const t0 = Date.now();
   await loop("#photo-ref", out_(body, 10), rw);
   r.msBody = Date.now() - t0;
-  r.note1 = await p.textContent(".note");
+  // (on the outline step what happened is said in the card's first line)
+  r.note1 = await p.textContent(".pins .say");
   // snapped: the loop's points lie on the body's edge (its outline, 3 px of
   // stroke), not 10 px out
   const sb = pathPts((await loopsOf("ref"))[0] || "");
@@ -268,10 +272,10 @@ try {
   want("the body's loop snapped onto its edge", sb.length > 20 && r.snapBody.mean < 3 && r.snapBody.worst < 8, r.snapBody);
   // a slip: a tiny loop is not kept
   await loop("#photo-ref", [[200, 300], [203, 300], [203, 303]], rw);
-  r.noteSlip = await p.textContent(".note");
+  r.noteSlip = await p.textContent(".pins .say");
   want("a slip is not a loop", /too small/.test(r.noteSlip), r.noteSlip);
   await loop("#photo-ref", out_(arm, 10), rw);
-  r.note2 = await p.textContent(".note");
+  r.note2 = await p.textContent(".pins .say");
   want("two loops on the reference", /2 loops/.test(r.note2), r.note2);
   r.stays = await p.$eval('[data-pane="ref"]', (e) => e.classList.contains("on"));
   want("the reference stays", r.stays, r.stays);
@@ -338,6 +342,197 @@ try {
 } catch (e) {
   fails.push("threw: " + e.message);
   await shot("error").catch(() => {});
+}
+
+// The phone's path, by touch (the user, 12-08, on an iPhone: "I got to that
+// screen and couldn't get to the next step"): the default reference and
+// canvas, the canvas straightened through its corners, the reference
+// outlined; then a tap and a swipe on it (each said, where it can be seen),
+// on to the canvas by the bar's Next, the canvas outlined, and Compare.
+// Screenshots (the screen as seen, not the whole page) go to OUTDIR as
+// phone-*.png. Buttons are tapped (Playwright's touchscreen); a finger's
+// path is made in the page as pointer events of type touch on the picture
+// (Playwright's touchscreen only taps; the picture keeps the finger, as a
+// touch's implicit capture does). WebKit places a made event's offset as
+// if the page were not scrolled (its pageY is its clientY: probe 12-08, a
+// made event 150 px off at scrollY 150, the mouse's and the touchscreen's
+// right), so the error is measured first, on an event the page does not
+// listen to, and taken off.
+const phone = async () => {
+  const R = {};
+  const c = await browser.newContext({ ...devices["iPhone 13"] });
+  c.setDefaultTimeout(10000);
+  const q = await c.newPage();
+  q.on("pageerror", (e) => log.push("phone pageerror: " + e.message));
+  q.on("console", (m) => { if (m.type() === "error") log.push("phone console: " + m.text()); });
+  const sh = (n) => q.screenshot({ path: join(out, "phone-" + n + ".png") });
+  const tap = async (sel) => { await q.locator(sel).first().scrollIntoViewIfNeeded(); await q.locator(sel).first().tap(); };
+  // on the screen: all of it inside the viewport
+  const seen = (sel) => q.$eval(sel, (e) => { const b = e.getBoundingClientRect(); return b.height > 0 && b.top >= 0 && b.bottom <= innerHeight; });
+  const told = () => q.textContent(".pins .say");
+  const tabs = () => q.$$eval(".sides .tab", (ts) => ts.map((t) => t.textContent));
+  const next = () => q.$$eval(".bar button", (bs) => bs.filter((b) => b.classList.contains("primary")).map((b) => ({ text: b.textContent, on: !b.disabled })));
+  const finger = async (sel, pts) => {
+    await q.locator(sel).scrollIntoViewIfNeeded();
+    return q.$eval(sel, (img, pts) => {
+      const b = img.getBoundingClientRect(), k = b.width / img.naturalWidth;
+      let got = null;
+      img.addEventListener("pointerover", (e) => { got = [e.offsetX, e.offsetY]; }, { once: true });
+      img.dispatchEvent(new PointerEvent("pointerover", { clientX: b.left + 10, clientY: b.top + 10 }));
+      const dx = 10 - got[0], dy = 10 - got[1];
+      const scr = pts.map(([x, y]) => [b.left + x * k, b.top + y * k]);
+      const under = document.elementFromPoint(scr[0][0], scr[0][1]);
+      const path = [];
+      for (let i = 0; i + 1 < scr.length; i++) {
+        const [u, v] = [scr[i], scr[i + 1]], n = Math.max(1, Math.ceil(Math.hypot(v[0] - u[0], v[1] - u[1]) / 3));
+        for (let j = 0; j < n; j++) path.push([u[0] + (v[0] - u[0]) * j / n, u[1] + (v[1] - u[1]) * j / n]);
+      }
+      path.push(scr[scr.length - 1]);
+      const ev = (type, [x, y]) => img.dispatchEvent(new PointerEvent(type, { bubbles: true, cancelable: true, composed: true, pointerId: 7, pointerType: "touch", isPrimary: true, clientX: x + dx, clientY: y + dy, button: 0, buttons: type === "pointerup" ? 0 : 1, width: 20, height: 20, pressure: type === "pointerup" ? 0 : 0.5 }));
+      ev("pointerdown", path[0]);
+      for (const s of path.slice(1)) ev("pointermove", s);
+      ev("pointerup", path[path.length - 1]);
+      return { n: path.length, fix: [dx, dy], under: under ? under.id : null };
+    }, pts);
+  };
+  const closed = (pts) => [...pts, pts[0]];
+  await q.goto(url);
+  await q.waitForSelector(".drop");
+  await tap('button[data-slot="ref"][data-src]');
+  await q.waitForSelector(".shot .frame img");
+  await tap("text=Next: the canvas");
+  await tap('button[data-slot="raw"][data-src]');
+  await q.waitForSelector("#photo-raw");
+  await tap("text=Straighten →");
+  await q.waitForSelector(".shot .frame img");
+  await tap("text=Next: outline");
+  await q.waitForSelector("#photo-ref");
+  await q.waitForFunction(() => { const i = document.querySelector("#photo-ref"); return i.complete && i.naturalWidth > 0; });
+  // the reference (web/default/ref.jpg, 801 x 1397): a loop round the man
+  // and the baby he holds, as the user drew it
+  const dad = [[159, 53], [400, 76], [415, 461], [506, 287], [672, 287], [748, 483], [795, 800], [763, 1103], [687, 1390], [189, 1390], [204, 1072], [15, 770], [15, 529], [143, 423], [68, 196]];
+  R.ref = await finger("#photo-ref", closed(dad));
+  want("phone: the finger starts on the reference", R.ref.under === "photo-ref", R.ref);
+  await q.waitForTimeout(200);
+  R.tabs1 = await tabs();
+  want("phone: the reference outlined", R.tabs1[0].endsWith("✓") && !R.tabs1[1].endsWith("✓"), R.tabs1);
+  R.said1 = await told();
+  R.next1 = await next();
+  want("phone: a way on to the canvas", R.next1.some((b) => b.on && /canvas/.test(b.text)), R.next1);
+  // the way on where the eye is: the bar's Next, or the canvas's tab (just
+  // over the picture) standing out as the way on
+  R.goTab = await q.$$eval(".sides .tab.go", (ts) => ts.map((t) => t.textContent));
+  R.wayOnSeen = { next: R.next1.some((b) => b.on) && await seen(".bar .primary:not([disabled])"), tab: R.goTab.length === 1 && await seen(".sides .tab.go") };
+  want("phone: the canvas's tab is the way on", R.goTab.length === 1 && /Canvas/.test(R.goTab[0]), R.goTab);
+  want("phone: the way on is on the screen", R.wayOnSeen.next || R.wayOnSeen.tab, R.wayOnSeen);
+  want("phone: what to do is said", /same subject on the canvas/.test(R.said1), R.said1);
+  await sh("1-reference-outlined");
+  // a tap on the picture (a finger put down and lifted): told, not taken
+  // for a loop, and told where it is seen
+  const b = await q.locator("#photo-ref").boundingBox();
+  await q.touchscreen.tap(b.x + b.width * 0.5, b.y + b.height * 0.3);
+  await q.waitForTimeout(100);
+  R.said2 = await told();
+  R.seen2 = await seen(".pins .say");
+  want("phone: a tap is told as a tap", /tap does not make a loop/.test(R.said2), R.said2);
+  want("phone: the tap's answer is on the screen", R.seen2, R.seen2);
+  await sh("2-tap");
+  // a swipe up the picture, as one scrolls a page: too small, and said so
+  R.swipe = await finger("#photo-ref", [[420, 1100], [430, 500]]);
+  await q.waitForTimeout(100);
+  R.said3 = await told();
+  R.seen3 = await seen(".pins .say");
+  want("phone: a swipe is too small, and said so", /too small/.test(R.said3), R.said3);
+  want("phone: the swipe's answer is on the screen", R.seen3, R.seen3);
+  R.loopsRef = (await q.$$eval("#m-ref path", (ps) => ps.length));
+  want("phone: the slips keep nothing", R.loopsRef === 1, R.loopsRef);
+  await sh("3-swipe");
+  // on, by the bar's Next
+  await tap(".bar .primary:not([disabled])");
+  await q.waitForTimeout(100);
+  R.shown4 = await q.$$eval(".pane.on", (ps) => ps.map((x) => x.dataset.pane));
+  R.said4 = await told();
+  want("phone: Next shows the canvas", R.shown4.length === 1 && R.shown4[0] === "can", R.shown4);
+  want("phone: the canvas's turn is said", /on the canvas/.test(R.said4), R.said4);
+  await sh("4-canvas");
+  // the canvas (the default, straightened): snap off, so the loop stays
+  // as the finger drew it and its points can be checked against the
+  // finger's (each within 12 of the canvas's pixels of the path drawn)
+  await tap(".snap");
+  R.canNat = await q.$eval("#photo-can", (i) => [i.naturalWidth, i.naturalHeight]);
+  const box = [[0.25, 0.12], [0.75, 0.1], [0.82, 0.92], [0.2, 0.9]].map(([x, y]) => [Math.round(x * R.canNat[0]), Math.round(y * R.canNat[1])]);
+  R.can = await finger("#photo-can", closed(box));
+  want("phone: the finger starts on the canvas", R.can.under === "photo-can", R.can);
+  await q.waitForTimeout(200);
+  const cp = pathPts((await q.$$eval("#m-can path", (ps) => ps.map((x) => x.getAttribute("d"))))[0] || "");
+  R.canPts = { n: cp.length, worst: cp.length ? Math.max(...cp.map((s) => toEdge(box, s))) : null };
+  want("phone: the canvas's loop where the finger went", cp.length > 20 && R.canPts.worst <= 12, R.canPts);
+  R.tabs5 = await tabs();
+  want("phone: both outlined", R.tabs5.every((t) => t.endsWith("✓")), R.tabs5);
+  R.next5 = await next();
+  want("phone: Compare open", R.next5.length === 1 && R.next5[0].on && /Compare/.test(R.next5[0].text), R.next5);
+  await sh("5-canvas-outlined");
+  await tap(".bar .primary:not([disabled])");
+  await q.waitForSelector(".view .fitted", { timeout: 20000 });
+  R.compare = await q.textContent(".compare .say");
+  await sh("6-compare");
+  await c.close();
+  return R;
+};
+
+// The desktop: both pictures side by side, the one being drawn on marked;
+// the mouse. Next moves the mark to the other; both outlined, Compare.
+// Screenshots: desk-*.png
+const desk = async () => {
+  const R = {};
+  const c = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+  c.setDefaultTimeout(10000);
+  const q = await c.newPage();
+  q.on("pageerror", (e) => log.push("desk pageerror: " + e.message));
+  const mloop = async (sel, pts) => {
+    await q.locator(sel).scrollIntoViewIfNeeded();
+    const b = await q.locator(sel).boundingBox(), k = b.width / await q.$eval(sel, (i) => i.naturalWidth);
+    const at = ([x, y]) => [b.x + x * k, b.y + y * k];
+    await q.mouse.move(...at(pts[0]));
+    await q.mouse.down();
+    for (const s of [...pts.slice(1), pts[0]]) await q.mouse.move(...at(s), { steps: 12 });
+    await q.mouse.up();
+  };
+  await q.goto(url);
+  await q.click('button[data-slot="ref"][data-src]');
+  await q.waitForSelector(".shot .frame img");
+  await q.click("text=Next: the canvas");
+  await q.click('button[data-slot="raw"][data-src]');
+  await q.waitForSelector("#photo-raw");
+  await q.click("text=Straighten →");
+  await q.waitForSelector(".shot .frame img");
+  await q.click("text=Next: outline");
+  await q.waitForSelector("#photo-ref");
+  await q.waitForFunction(() => ["ref", "can"].every((s) => { const i = document.querySelector("#photo-" + s); return i.complete && i.naturalWidth > 0; }));
+  R.boxes = await q.$$eval("#photo-ref, #photo-can", (is) => is.map((i) => { const b = i.getBoundingClientRect(); return [Math.round(b.left), Math.round(b.right), Math.round(b.width)]; }));
+  want("desk: both pictures, side by side", R.boxes.length === 2 && R.boxes.every((x) => x[2] > 100) && R.boxes[0][1] <= R.boxes[1][0], R.boxes);
+  await mloop("#photo-ref", [[150, 60], [700, 300], [760, 1300], [200, 1350]]);
+  await q.waitForTimeout(150);
+  R.next1 = await q.$$eval(".bar .primary", (bs) => bs.map((b) => b.textContent + (b.disabled ? " (off)" : "")));
+  want("desk: Next to the canvas", R.next1.length === 1 && /Next: the canvas/.test(R.next1[0]) && !/off/.test(R.next1[0]), R.next1);
+  await q.click(".bar .primary");
+  R.on = await q.$$eval(".pane.on", (ps) => ps.map((x) => x.dataset.pane));
+  want("desk: the canvas marked", R.on.length === 1 && R.on[0] === "can", R.on);
+  await q.screenshot({ path: join(out, "desk-1-outline.png") });
+  const cn = await q.$eval("#photo-can", (i) => [i.naturalWidth, i.naturalHeight]);
+  await mloop("#photo-can", [[0.2, 0.1], [0.8, 0.1], [0.8, 0.9], [0.2, 0.9]].map(([x, y]) => [x * cn[0], y * cn[1]]));
+  await q.waitForTimeout(150);
+  await q.click("text=Compare →");
+  await q.waitForSelector(".view .fitted", { timeout: 20000 });
+  R.compare = await q.textContent(".compare .say");
+  await q.screenshot({ path: join(out, "desk-2-compare.png") });
+  await c.close();
+  return R;
+};
+
+if (!given && !loops) {
+  try { r.phone = await phone(); } catch (e) { fails.push("phone: threw: " + e.message); }
+  try { r.desk = await desk(); } catch (e) { fails.push("desk: threw: " + e.message); }
 }
 r.log = log;
 want("no page errors", log.length === 0, log);
