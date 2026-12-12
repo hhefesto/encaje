@@ -17,14 +17,24 @@ the two overlap most, and shows the reference's own lines over the canvas,
 dimmed: its edges inside its cover (the outer shell and the lines within:
 hairline, folds, elbow), traced, in cyan. The covers only say where to
 trace; the result does not show them. Where your painting's lines part
-from the cyan ones, the proportions differ. If the lines do not sit where
-you want them (eyes on eyes), the sliders under the picture move, size and
-turn them (with a mouse, drag the picture). The other views: the reference
+from the cyan ones, the proportions differ. The result is both ways: with
+it, the canvas's own lines (traced the same way, inside the canvas's
+cover), in pink, over the reference, laid by the same fit backwards (its
+inverse, so the two pictures say one thing). If the lines do not sit where
+you want them (eyes on eyes), the sliders under the pictures move, size and
+turn them (with a mouse, drag either picture): both move as one. The other
+views: the reference
 itself cut to its cover (Ghost, Difference), and the two covers' outlines
 with the share of area they have in common (Outlines). Export makes what
-Compare shows a PNG file at the canvas's own pixels: a desktop saves it,
-a phone offers its share sheet (Save Image puts it in the photos), and
+Compare shows a PNG file at the canvas's own pixels (on Lines two files:
+that one, and the canvas's lines on the reference at the reference's own
+pixels): a desktop saves them,
+a phone offers its share sheet (Save Image puts them in the photos), and
 Save is there too.
+
+Under the first step, "See the default result" shows all of it at one
+press: the default reference and canvas, outlined already (the outlines
+kept in `Default.bend`), compared both ways.
 
 - `Z.bend`, `Q.bend`: exact integers (16-bit limbs) and rationals (normal form).
 - `Blob.bend`: covers (loops and brush strokes, in order), their area and
@@ -33,20 +43,23 @@ Save is there too.
   overlap), and the snap
   of a loop onto the edges (colour change along its normals, offsets chosen
   by dynamic programming round the loop).
-- `Lines.bend`: the reference's lines: its luminance smoothed, Sobel,
+- `Lines.bend`: a picture's lines (the reference's, and the canvas's): its
+  luminance smoothed, Sobel,
   thinned and kept as Canny does (thresholds from the picture's mean
-  gradient), only inside the reference's cover grown by 1% of its longer
+  gradient), only inside the picture's cover grown by 1% of its longer
   side, walked into SVG path data.
+- `Default.bend`: the default pair's outlines (the default result's
+  covers), as data.
 - `Flat.bend`: the canvas's photo straightened: its four corners onto a
   rectangle's (a projective map, Heckbert's square to quad), the
   rectangle's shape as typed or as the photo shows it (Zhang & He); the
   page's shim draws the photo again through the map.
-- `Geom.bend`: points as complex rationals, similarities, the pin fit (the
-  page's earlier way, kept with its laws).
+- `Geom.bend`: points as complex rationals, similarities and their
+  inverses, the pin fit (the page's earlier way, kept with its laws).
 - `web/`: the page, a bend-frp app (`App.bend`), and `encaje.js`, the thin
   shim that reads a photo (camera or library) and hands its URL to Bend,
   reads a picture's colours where Bend asks (for the snap), and draws
-  Bend's SVG of the result into a PNG file (Export).
+  Bend's SVGs of the result into PNG files (Export).
 - `LAWS.bend`, `PROOF.bend`: the laws, each checked as a derivation of its own.
 - `DESIGN.md`: the denotational design.
 

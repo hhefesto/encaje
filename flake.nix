@@ -21,6 +21,7 @@
           ./Blob.bend
           ./Flat.bend
           ./Lines.bend
+          ./Default.bend
           ./LAWS.bend
           ./PROOF.bend
           ./probe
@@ -106,30 +107,33 @@
             ${nixpkgs.lib.concatMapStrings (n: "echo '${n}: '$(head -1 ${shards.${n}}) >> $out\n") laws}
             cat $out
           '';
-          # every module checks (types, totality, linearity)
+          # every module checks (types, totality, linearity): all at once,
+          # one process a module
           modules = inSource pkgs "modules" [ ] ''
-            for f in Z.bend Q.bend Geom.bend Blob.bend Flat.bend Lines.bend probe/Fit.bend probe/Outlier.bend probe/Blob.bend probe/Turn.bend probe/Flat.bend probe/Lines.bend web/App.bend; do
-              bend "$f" --check-only > out 2>&1 || true
-              grep -q 'ALL PROOFS CHECK' out || { echo "$f:"; cat out; exit 1; }
+            fs="Z.bend Q.bend Geom.bend Blob.bend Flat.bend Lines.bend Default.bend probe/Fit.bend probe/Outlier.bend probe/Blob.bend probe/Turn.bend probe/Flat.bend probe/Lines.bend probe/Default.bend web/App.bend"
+            for f in $fs; do
+              ( bend "$f" --check-only > "out.$(echo "$f" | tr / _)" 2>&1 || true ) &
+            done
+            wait
+            for f in $fs; do
+              o="out.$(echo "$f" | tr / _)"
+              grep -q 'ALL PROOFS CHECK' "$o" || { echo "$f:"; cat "$o"; exit 1; }
             done
             echo "all modules check" > $out
           '';
           # the fit, Q's decimals and square roots, the snap, the turn, the
-          # straightening and the lines against worked values
+          # straightening, the lines and the default result's covers against
+          # worked values: all at once, one process a probe
           fit = inSource pkgs "fit" [ ] ''
-            bend probe/Fit.bend > got
-            diff -u probe/Fit.expected got
-            bend probe/Outlier.bend > got2
-            diff -u probe/Outlier.expected got2
-            bend probe/Blob.bend > got3
-            diff -u probe/Blob.expected got3
-            bend probe/Turn.bend > got4
-            diff -u probe/Turn.expected got4
-            bend probe/Flat.bend > got5
-            diff -u probe/Flat.expected got5
-            bend probe/Lines.bend > got6
-            diff -u probe/Lines.expected got6
-            cat got got2 got3 got4 got5 got6 > $out
+            ps="Fit Outlier Blob Turn Flat Lines Default"
+            for p in $ps; do
+              ( bend "probe/$p.bend" > "got.$p" 2> "err.$p" || true ) &
+            done
+            wait
+            for p in $ps; do
+              diff -u "probe/$p.expected" "got.$p" || { cat "err.$p"; exit 1; }
+              cat "got.$p" >> $out
+            done
           '';
           inherit (self.packages.${system}) www;
         }

@@ -122,6 +122,94 @@ the shoulder), laid over the canvas, dimmed, in cyan. So:
   and the user moves it the rest by hand (four sliders: across, down, size,
   turn; with a mouse, a drag), as the landmarks were put by hand.
 
+## The result, both ways
+
+The user, 12-11: "I want the same thing encaje already does, but inverted. I
+want a trace of the canvas over the reference picture. Both outputs should
+be the result: a trace of the reference on top of the canvas and a trace of
+the canvas on top of the reference."
+
+So the result is a pair of pictures, and one fit f (the reference onto the
+canvas) says both:
+
+    result(ref, can, f) = ( map(f,   lines(cover_ref, ref)) over can ,
+                            map(f⁻¹, lines(cover_can, can)) over ref )
+
+- `inv(S)`: the similarity z ↦ (z − b)/a, that is a⁻¹·z − a⁻¹·b (exact in ℚ,
+  `Geom.bend`'s `sim.inv`; `Blob.bend`'s `fit.inv` is the same in F32, the
+  share of area kept).
+  - inv(S) ∘ S = id and S ∘ inv(S) = id (`inv_after`, `inv_before`).
+  - A similarity that sends everything to one point (a = 0) has none
+    (`inv_needs_scale`); the blob fit's scale is never 0 (two covers with
+    area).
+- Why the inverse and not a second fit (the canvas onto the reference):
+  - On a true copy the two are the same: fit(swap(pairs)) = inv(S)
+    (`inv_is_fit_back`).
+  - On a drawing that is off, which is every drawing this tool is for, they
+    are not: least squares the other way minimises the error measured on
+    the reference, not on the canvas. Worked by hand on LAWS.bend's noisy
+    pins: a = (3975 + 25i)/7901, b = −(3950 + 2000i)/7901
+    (`fit_back_noisy`), and 1/a is about 1.98759 − 0.01250i where the fit's
+    a is 1.9875 − 0.0125i (`inv_is_not_fit_back_noisy`). Two fits would lay
+    the two pictures by two different maps, and a line that is right in one
+    could be off in the other. With one fit, a point p of the reference
+    and a point q of the canvas are apart by f(p) − q on the canvas and by
+    p − f⁻¹(q) = a⁻¹·(f(p) − q) on the reference: the same error, seen
+    from the other side, turned and scaled by the fit. The two pictures
+    cannot disagree.
+- The lines of the second picture are the canvas's own (`lines(cover_can,
+  can)`: the same tracing, inside the canvas's cover, on the canvas as
+  straightened), in pink (the canvas's colour throughout the page; the
+  reference's stay cyan), over the reference dimmed as the canvas is.
+- A move by hand moves the one fit, so both pictures: the sliders work on
+  f as before, and the second picture follows as f⁻¹. A drag with the
+  mouse on the second picture by d (the reference's pixels) is meant as
+  "these lines, there": f⁻¹ gets + d, so f's move gets −a·d
+  (f'⁻¹(q) = f⁻¹(q) + d ⇔ f'(p) = f(p − d) = f(p) − a·d).
+- Both are shown on Lines, and only there (Outlines, Ghost and Difference
+  are of the covers, which have no second way: they check the fit). A
+  phone shows one picture under the other, a wide screen side by side.
+- Export on Lines makes both files: `encaje-lines.png` at the canvas's own
+  pixels and `encaje-lines-reference.png` at the reference's; a phone's
+  share sheet is offered the two at once.
+- The reference's lines are traced first and shown, then the canvas's (the
+  tracing is the slow step on a phone: the first picture does not wait for
+  the second).
+- Checked: the six laws above (exact, in ℚ); `probe/Turn.bend` (`fit.inv`
+  on worked fits: z ↦ 2z + (3, 4) gives z/2 − (1.5, 2); there and back is
+  the fit again); `probe/page.mjs` in WebKit (the two maps on the page
+  undo each other; on the figure it draws, the canvas's lines land on the
+  reference's figure; both files exported; the drag).
+
+## The default result
+
+The user, 12-11: "For the encaje app, also include a default result (from
+the default canvas and reference)."
+
+    default = result(ref₀, flat(can₀, corners₀), fit(cover_ref₀, cover_can₀))
+
+- ref₀, can₀: the default pictures (`web/default/`); corners₀: the default
+  canvas's corners, which the page already knew (`App.bend`'s `corners.of`).
+- cover_ref₀, cover_can₀ (`Default.bend`): the user's own outlines of
+  12-08, the reference's as the page snapped it (300 points), the canvas's
+  as he drew it (68). They are data: the default result draws and snaps
+  nothing, so it is the same result on every device. Each is given in the
+  pixels of the picture as the page read it.
+- Nothing else is special: the fit is made and the lines are traced as for
+  any pair, by the same functions, so the default result is a result (it
+  can be moved by hand, exported, and its outlines adjusted). Its fit is
+  the covers' own, not one put right by hand: what the page gives.
+- On the page: one press under the first step. The page goes through its
+  own steps (the reference, the canvas and its corners, Compare), each
+  picture asking for the next thing as it comes, so the order is one
+  whichever picture is read faster.
+- Checked: `probe/Default.bend` (the covers' fit, worked: scale 1.5656,
+  turn 0.2933°, move (245.59, −24.10), 94.07% of the area shared; the
+  same outlines drawn again with the mouse give scale 1.5655, the same
+  turn, move (243.19, −26.21)); `probe/page.mjs` (a phone in WebKit: the
+  steps passed, both pictures' lines by that fit and its inverse, the
+  outlines there to adjust).
+
 ## Traces as epicycles (Fourier)
 
 The user, 12-05: "There is some work on the FFT and epicycles to draw traces

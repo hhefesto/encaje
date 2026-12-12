@@ -34,6 +34,21 @@
 // a drag with the mouse and Reset are checked. With TARGET_FIT in the
 // environment the desktop sets the sliders to bring the lines to that fit
 // and saves the result again (desk-4-aligned.png, desk-lines-aligned.png).
+//
+// The result is both ways (the user, 12-11: "a trace of the reference on
+// top of the canvas and a trace of the canvas on top of the reference"):
+// beside the canvas's picture, on Lines, the reference with the canvas's own
+// lines over it, pink, laid by the fit's inverse. Checked: the two maps
+// undo each other; on the figure drawn here the canvas's lines land on the
+// reference's figure; the other views show the canvas's picture alone;
+// Export makes both files (the other way's at the reference's own pixels),
+// a phone's share sheet is offered both at once; the phone shows one
+// picture under the other, the desktop side by side; a drag with the mouse
+// on the reference's picture moves the canvas's lines with it and the fit
+// by as much the other way (one fit), and the size slider scales the two
+// inversely.
+//
+// The default result (the user, 12-11): see demo below.
 import { createServer } from "node:http";
 import { readFileSync, existsSync, writeFileSync } from "node:fs";
 import { join, extname } from "node:path";
@@ -91,7 +106,9 @@ const pathPts = (d) => [...d.matchAll(/[ML]\s*(\d+) (\d+)/g)].map((m) => [+m[1],
 // their path data ("M x y", then steps "l dx dy") in the pixels of the
 // reference as read, each point a pixel's middle, through the path's scale
 // and the fit's matrix: the points in the canvas's own pixels
-const linesOn = (page) => page.$eval(".view g.lines", (g) => {
+// (pane ".rear": the result the other way, the canvas's lines laid on the
+// reference by the fit's inverse: the points in the reference's own pixels)
+const linesOn = (page, pane = ".view") => page.$eval(pane + " g.lines", (g) => {
   const m = /matrix\(([^)]*)\)/.exec(g.getAttribute("transform"))[1].split(" ").map(Number);
   const p = g.querySelector("path.line"), k = +/scale\(([-\d.e]+)\)/.exec(p.getAttribute("transform"))[1];
   const out = [];
@@ -107,10 +124,10 @@ const linesOn = (page) => page.$eval(".view g.lines", (g) => {
 // a PNG file at the canvas's own size, read back from its Save link: a PNG,
 // its size, the share of its pixels that are opaque (all: the canvas is in
 // it, not only the dimming over it, which is half clear), that are the
-// lines' cyan, and how much its brightness varies (the canvas's own
-// picture, not a flat colour)
-const pngOf = async (page) => {
-  const href = await page.$eval(".exp a.save", (a) => a.getAttribute("href"));
+// lines' cyan (the other way's file: the canvas's lines' pink), and how
+// much its brightness varies (the canvas's own picture, not a flat colour)
+const pngOf = async (page, link = ".exp a.save") => {
+  const href = await page.$eval(link, (a) => a.getAttribute("href"));
   return page.evaluate(async (u) => {
     const b = await (await fetch(u)).blob();
     const head = new Uint8Array(await b.slice(0, 24).arrayBuffer());
@@ -122,15 +139,16 @@ const pngOf = async (page) => {
     const g = c.getContext("2d");
     g.drawImage(bm, 0, 0);
     const d = g.getImageData(0, 0, c.width, c.height).data, n = d.length / 4;
-    let cyan = 0, opaque = 0, s = 0, s2 = 0;
+    let cyan = 0, pink = 0, opaque = 0, s = 0, s2 = 0;
     for (let i = 0; i < d.length; i += 4) {
       if (d[i] < 90 && d[i + 1] > 160 && d[i + 2] > 190) cyan++;
+      if (d[i] > 220 && d[i + 1] < 110 && d[i + 2] > 120 && d[i + 2] < 210) pink++;
       if (d[i + 3] === 255) opaque++;
       const l = (d[i] + d[i + 1] + d[i + 2]) / 3;
       s += l;
       s2 += l * l;
     }
-    return { type: b.type, png: head[1] === 0x50 && head[2] === 0x4e && head[3] === 0x47, w: be(16), h: be(20), bytes: b.size, opaque: opaque / n, cyan: cyan / n, sd: Math.sqrt(Math.max(0, s2 / n - (s / n) ** 2)) };
+    return { type: b.type, png: head[1] === 0x50 && head[2] === 0x4e && head[3] === 0x47, w: be(16), h: be(20), bytes: b.size, opaque: opaque / n, cyan: cyan / n, pink: pink / n, sd: Math.sqrt(Math.max(0, s2 / n - (s / n) ** 2)) };
   }, href);
 };
 // the canvas's own size, as Compare shows it
@@ -143,6 +161,47 @@ const exportSaved = async (page, file, press) => {
   const buf = readFileSync(file);
   return { name: dl.suggestedFilename(), fileW: buf.readUInt32BE(16), fileH: buf.readUInt32BE(20), said: await page.textContent(".exp .exsay"), ...(await pngOf(page)) };
 };
+// Export pressed on Lines, where the page saves the files: the result both
+// ways, two downloads (in the Save links' order: on the canvas, on the
+// reference), each one's name and its file read back
+const exportSavedBoth = async (page, files, press) => {
+  const dls = [];
+  const all = new Promise((ok, no) => {
+    const t = setTimeout(() => no(new Error("downloads: " + dls.length + " of " + files.length)), 60000);
+    page.on("download", (d) => { dls.push(d); if (dls.length === files.length) { clearTimeout(t); ok(); } });
+  });
+  await press();
+  await all;
+  const names = await page.$$eval(".exp a.save", (as) => as.map((a) => a.getAttribute("download")));
+  const saids = await page.$$eval(".exp .exsay", (ps) => ps.map((x) => x.textContent));
+  const res = [];
+  for (let k = 0; k < files.length; k++) {
+    const dl = dls.find((d) => d.suggestedFilename() === names[k]);
+    if (!dl) { res.push({ missing: names[k], got: dls.map((d) => d.suggestedFilename()) }); continue; }
+    await dl.saveAs(files[k]);
+    const buf = readFileSync(files[k]);
+    res.push({ name: dl.suggestedFilename(), fileW: buf.readUInt32BE(16), fileH: buf.readUInt32BE(20), said: saids[k], ...(await pngOf(page, ".exp a.save.f" + k)) });
+  }
+  return res;
+};
+// the reference's own size, as the result the other way shows it
+const refSize = (page) => page.$eval(".rear > img", (i) => [i.naturalWidth, i.naturalHeight]);
+// the other way's file: the reference's own size, the reference in it, the
+// canvas's lines pink
+const backOk = (E, [w, h]) =>
+  !!E && E.png && E.w === w && E.h === h && E.fileW === w && E.fileH === h && E.name === "encaje-lines-reference.png" && E.opaque > 0.999 && E.sd > 5 && E.pink > 0.0005;
+// a matrix(a b c d e f) of the page's, as numbers; m after n; how far from
+// the identity (its turn and scale, its move)
+const matOf = (t) => (/matrix\(([^)]*)\)/.exec(t || "") || [0, "0 0 0 0 0 0"])[1].split(" ").map(Number);
+const matMul = (m, n) => [m[0] * n[0] + m[2] * n[1], m[1] * n[0] + m[3] * n[1], m[0] * n[2] + m[2] * n[3], m[1] * n[2] + m[3] * n[3], m[0] * n[4] + m[2] * n[5] + m[4], m[1] * n[4] + m[3] * n[5] + m[5]];
+const offId = (m) => ({ lin: Math.max(Math.abs(m[0] - 1), Math.abs(m[1]), Math.abs(m[2]), Math.abs(m[3] - 1)), move: Math.max(Math.abs(m[4]), Math.abs(m[5])) });
+// the result the other way, as the page shows it: the reference under it,
+// dimmed, the canvas's lines' colour, and its map
+const backOf = (page) => page.$eval(".rear", (v) => ({
+  images: v.querySelectorAll("svg image").length, dims: v.querySelectorAll("rect.dim").length,
+  stroke: v.querySelector("path.line")?.getAttribute("stroke"), fitted: v.querySelector("g.fitted")?.getAttribute("transform"),
+  outlines: v.querySelectorAll(".edge, .tint, .ghost").length, caps: [...document.querySelectorAll(".pair .cap")].map((c) => c.textContent),
+}));
 const exportOk = (E, [w, h], mode, lines) =>
   E.png && E.w === w && E.h === h && E.fileW === w && E.fileH === h && E.name === "encaje-" + mode + ".png" && E.opaque > 0.999 && E.sd > 5 && (lines ? E.cyan > 0.0005 : true);
 // the lines alone, white on black, at the canvas's own size (the result's
@@ -457,10 +516,32 @@ try {
     r.linesOnFigure = { lines: L.lines, points: dists.length, mean: dists.reduce((a, b) => a + b, 0) / Math.max(dists.length, 1), p90: dists[Math.floor(dists.length * 0.9)] };
     want("the lines land on the canvas's figure", dists.length > 200 && r.linesOnFigure.mean <= 5 && r.linesOnFigure.p90 <= 8, r.linesOnFigure);
   }
+  // the result the other way (the user, 12-11): beside it the reference,
+  // dimmed, and the canvas's own lines over it, pink, laid by the fit's
+  // inverse (the two maps undo each other: one fit)
+  await p.waitForSelector(".rear path.line", { timeout: 30000 });
+  r.msLinesBack = Date.now() - t1;
+  r.back = await backOf(p);
+  r.backUndoes = offId(matMul(matOf(await p.$eval(".view .fitted", (g) => g.getAttribute("transform"))), matOf(r.back.fitted)));
+  want("the other way: the reference, dimmed, the canvas's lines pink, no outlines", r.back.images === 1 && r.back.dims === 1 && r.back.stroke === "#ff3da5" && r.back.outlines === 0 && r.back.caps.length === 2, r.back);
+  want("the other way is the fit's inverse", r.backUndoes.lin < 1e-4 && r.backUndoes.move < 0.05, r.backUndoes);
+  r.sayBoth = await p.textContent(".compare .say");
+  want("both ways said", /Both ways, by one fit/.test(r.sayBoth), r.sayBoth);
+  if (!given && !loops) {
+    // the canvas's lines land on the reference's figure (its own pixels: a
+    // canvas pixel is two thirds of one), as the reference's do on the
+    // canvas's: on average within 4 pixels, nine in ten within 6
+    const L = await linesOn(p, ".rear");
+    const dists = L.pts.map((q) => Math.min(toEdge(body, q), toEdge(arm, q))).sort((a, b) => a - b);
+    r.backOnFigure = { lines: L.lines, points: dists.length, mean: dists.reduce((a, b) => a + b, 0) / Math.max(dists.length, 1), p90: dists[Math.floor(dists.length * 0.9)] };
+    want("the canvas's lines land on the reference's figure", dists.length > 200 && r.backOnFigure.mean <= 4 && r.backOnFigure.p90 <= 6, r.backOnFigure);
+  }
   await shot("5-compare-lines");
   await p.click(".tab >> text=Outlines");
   r.outlines = await p.$$eval(".view .edge", (es) => es.length);
   want("the outlines on their own tab", r.outlines === 2, r.outlines);
+  r.backOffLines = await p.$$eval(".rear", (es) => es.length);
+  want("the other way on Lines only", r.backOffLines === 0, r.backOffLines);
   await shot("5b-compare-outlines");
   await p.click(".tab >> text=Ghost");
   r.ghost = await p.$$eval(".view .ghost", (g) => g.map((x) => x.getAttribute("mask")));
@@ -478,8 +559,10 @@ try {
   await p.click(".tab >> text=Lines");
   r.exportGone = await p.$$eval(".exp a.save", (as) => as.length);
   want("export: a change of view takes it away", r.exportGone === 0, r.exportGone);
-  r.exportLines = await exportSaved(p, join(out, "export-lines.png"), () => p.click(".exp button.primary"));
-  want("export: the result as a file", exportOk(r.exportLines, await canSize(p), "lines", true), r.exportLines);
+  await p.waitForSelector(".rear path.line", { timeout: 30000 });
+  r.exportLines = await exportSavedBoth(p, [join(out, "export-lines.png"), join(out, "export-lines-reference.png")], () => p.click(".exp button.primary"));
+  want("export: the result as a file", !!r.exportLines[0] && exportOk(r.exportLines[0], await canSize(p), "lines", true), r.exportLines[0]);
+  want("export: the result the other way as a file", backOk(r.exportLines[1], await refSize(p)), r.exportLines[1]);
   await shot("8-exported");
 } catch (e) {
   fails.push("threw: " + e.message);
@@ -626,6 +709,15 @@ const phone = async () => {
   R.next5 = await next();
   want("phone: Compare open", R.next5.length === 1 && R.next5[0].on && /Compare/.test(R.next5[0].text), R.next5);
   await sh("5-canvas-outlined");
+  // what Compare says, each time it changes (the tracing is said in order:
+  // read as it changes, not when this script next looks)
+  await q.evaluate(() => {
+    window.__says = [];
+    new MutationObserver(() => {
+      const t = document.querySelector(".compare .say")?.textContent;
+      if (t && t !== window.__says[window.__says.length - 1]) window.__says.push(t);
+    }).observe(document.body, { subtree: true, childList: true, characterData: true });
+  });
   const t0 = Date.now();
   await tap(".bar .primary:not([disabled])");
   await q.waitForSelector(".view .fitted", { timeout: 20000 });
@@ -633,21 +725,41 @@ const phone = async () => {
   // the result: the reference's lines, traced on the phone (WebKit)
   await q.waitForSelector(".view path.line", { timeout: 60000 });
   R.msLines = Date.now() - t0;
+  // the result the other way: the canvas's lines, traced after the
+  // reference's, on the reference, under the canvas's picture (a phone
+  // shows one under the other: nothing behind a tab)
+  await q.waitForSelector(".rear path.line", { timeout: 60000 });
+  R.msLinesBack = Date.now() - t0;
   R.compare = await q.textContent(".compare .say");
   R.fitted = await q.$eval(".view .fitted", (g) => g.getAttribute("transform"));
   R.lines = await linesOn(q).then((L) => ({ lines: L.lines, points: L.pts.length, chars: L.chars }));
   R.outlinesInResult = await q.$$eval(".view .edge, .view .tint, .view .ghost", (es) => es.length);
   want("phone: the result is the lines, no outlines", R.lines.lines > 50 && R.outlinesInResult === 0, [R.lines, R.outlinesInResult]);
+  R.back = await backOf(q);
+  R.backLines = await linesOn(q, ".rear").then((L) => ({ lines: L.lines, points: L.pts.length, chars: L.chars }));
+  R.backUndoes = offId(matMul(matOf(R.fitted), matOf(R.back.fitted)));
+  R.stack = await q.evaluate(() => [".view", ".rear"].map((s) => { const b = document.querySelector(s).getBoundingClientRect(); return [Math.round(b.top), Math.round(b.bottom), Math.round(b.width)]; }));
+  want("phone: the other way is the canvas's lines on the reference", R.backLines.lines > 50 && R.back.images === 1 && R.back.dims === 1 && R.back.stroke === "#ff3da5" && R.back.outlines === 0, [R.backLines, R.back]);
+  want("phone: the other way is the fit's inverse", R.backUndoes.lin < 1e-4 && R.backUndoes.move < 0.05, R.backUndoes);
+  R.says = await q.evaluate(() => window.__says.slice());
+  const saidAt = (re) => R.says.findIndex((t) => re.test(t));
+  want("phone: said in order, the reference's lines, the canvas's, both ways", saidAt(/Tracing the reference/) >= 0 && saidAt(/Tracing your canvas/) > saidAt(/Tracing the reference/) && saidAt(/Both ways, by one fit/) > saidAt(/Tracing your canvas/) && /Both ways, by one fit/.test(R.compare), [R.says, R.compare]);
+  want("phone: one picture under the other", R.stack[1][0] >= R.stack[0][1] && R.stack.every((b) => b[2] > 100), R.stack);
   await sh("6-compare");
   await q.locator(".view").screenshot({ path: join(out, "phone-7-result.png") });
+  await q.locator(".rear").screenshot({ path: join(out, "phone-7b-result-back.png") });
   await linesPng(q, join(out, "phone-lines.png"));
   // the lines sized by hand: the Size slider to 97%, the fit's scale 0.97
   // times as much; Reset puts it back
   const scaleOf = async () => { const m = /matrix\(([^ ]+) ([^ ]+)/.exec(await q.$eval(".view .fitted", (g) => g.getAttribute("transform"))); return Math.hypot(+m[1], +m[2]); };
   const s0 = await scaleOf();
+  const backScaleOf = async () => { const m = matOf(await q.$eval(".rear .fitted", (g) => g.getAttribute("transform"))); return Math.hypot(m[0], m[1]); };
+  const b0 = await backScaleOf();
   await knob(q, "nsize", 97);
   R.sized = (await scaleOf()) / s0;
+  R.sizedBack = (await backScaleOf()) / b0;
   want("phone: the size slider scales the lines", Math.abs(R.sized - 0.97) < 0.001, R.sized);
+  want("phone: and the other way's inversely", Math.abs(R.sizedBack - 1 / 0.97) < 0.001, R.sizedBack);
   await sh("8-sized");
   await tap("button:text-is(\"Reset\")");
   R.reset = (await scaleOf()) / s0;
@@ -661,9 +773,11 @@ const phone = async () => {
   await tap(".exp button[data-share]");
   await q.waitForTimeout(100);
   R.shared = await q.evaluate(() => window.__shared.slice());
-  R.exported = { said: await q.textContent(".exp .exsay"), ...(await pngOf(q)) };
-  want("phone: export offered to the share sheet", R.sharedAtOnce.length === 1 && /^encaje-lines\.png image\/png \d+$/.test(R.sharedAtOnce[0]) && R.shared.length === 2, [R.sharedAtOnce, R.shared]);
+  R.exported = { said: await q.textContent(".exp .exsay"), ...(await pngOf(q, ".exp a.save.f0")) };
+  R.exportedBack = { said: await q.$$eval(".exp .exsay", (ps) => ps.map((x) => x.textContent)), ...(await pngOf(q, ".exp a.save.f1")) };
+  want("phone: export offered to the share sheet, both files at once", R.sharedAtOnce.length === 1 && /^encaje-lines\.png image\/png \d+,encaje-lines-reference\.png image\/png \d+$/.test(R.sharedAtOnce[0]) && R.shared.length === 2, [R.sharedAtOnce, R.shared]);
   want("phone: the exported file", R.exported.png && R.exported.opaque > 0.999 && R.exported.cyan > 0.0005 && R.exported.sd > 5 && [R.exported.w, R.exported.h].join() === (await canSize(q)).join(), R.exported);
+  want("phone: the exported file the other way", R.exportedBack.png && R.exportedBack.opaque > 0.999 && R.exportedBack.pink > 0.0005 && R.exportedBack.sd > 5 && [R.exportedBack.w, R.exportedBack.h].join() === (await refSize(q)).join() && R.exportedBack.said.length === 2, R.exportedBack);
   await sh("9-exported");
   await c.close();
   return R;
@@ -743,9 +857,41 @@ const desk = async () => {
   await q.click("button:text-is(\"Reset\")");
   const f2 = await fitOf();
   want("desk: Reset puts them back", f2.every((v, i) => Math.abs(v - f0[i]) < 1e-3), [f0, f2]);
-  // Export: saved at once (no share sheet on a desktop)
-  R.exported = await exportSaved(q, join(out, "desk-export.png"), () => q.click(".exp button.primary"));
-  want("desk: the result exported", exportOk(R.exported, cn, "lines", true), R.exported);
+  // the result the other way, beside it: the canvas's lines on the
+  // reference. The mouse drags them too: they go with it, as far and the
+  // same way (in the reference's pixels), and the fit on the canvas moves
+  // by −a·d (a: its turn and scale), so the two pictures keep one fit
+  await q.waitForSelector(".rear path.line", { timeout: 60000 });
+  R.msLinesBack = Date.now() - t0;
+  R.back = await backOf(q);
+  R.backLines = await linesOn(q, ".rear").then((L) => ({ lines: L.lines, points: L.pts.length, chars: L.chars }));
+  want("desk: the other way is the canvas's lines on the reference", R.backLines.lines > 50 && R.back.images === 1 && R.back.dims === 1 && R.back.stroke === "#ff3da5" && R.back.outlines === 0, [R.backLines, R.back]);
+  const rearOf = async () => matOf(await q.$eval(".rear .fitted", (g) => g.getAttribute("transform")));
+  const g0 = await rearOf();
+  R.backUndoes = offId(matMul(f2, g0));
+  want("desk: the other way is the fit's inverse", R.backUndoes.lin < 1e-4 && R.backUndoes.move < 0.05, R.backUndoes);
+  const rn = await refSize(q), rb = await q.locator(".rear").boundingBox(), kr = rn[0] / rb.width;
+  R.side = [await q.locator(".view").boundingBox(), rb].map((b) => [Math.round(b.x), Math.round(b.x + b.width), Math.round(b.y)]);
+  want("desk: the two results side by side", R.side[0][1] <= R.side[1][0] && Math.abs(R.side[0][2] - R.side[1][2]) < 80, R.side);
+  await q.mouse.move(rb.x + rb.width * 0.5, rb.y + rb.height * 0.4);
+  await q.mouse.down();
+  await q.mouse.move(rb.x + rb.width * 0.5 + 30, rb.y + rb.height * 0.4 + 20, { steps: 8 });
+  await q.mouse.up();
+  const f3 = await fitOf(), g3 = await rearOf();
+  const dr = [30 * kr, 20 * kr];
+  R.draggedBack = { want: dr, got: [g3[4] - g0[4], g3[5] - g0[5]], fitWant: [-(f2[0] * dr[0] - f2[1] * dr[1]), -(f2[1] * dr[0] + f2[0] * dr[1])], fitGot: [f3[4] - f2[4], f3[5] - f2[5]], undoes: offId(matMul(f3, g3)) };
+  want("desk: a drag on the reference moves the canvas's lines with it", Math.abs(R.draggedBack.got[0] - dr[0]) <= 2 * kr && Math.abs(R.draggedBack.got[1] - dr[1]) <= 2 * kr, R.draggedBack);
+  want("desk: and the fit by as much the other way (one fit)", Math.abs(R.draggedBack.fitGot[0] - R.draggedBack.fitWant[0]) <= 2 * kc && Math.abs(R.draggedBack.fitGot[1] - R.draggedBack.fitWant[1]) <= 2 * kc && R.draggedBack.undoes.lin < 1e-4 && R.draggedBack.undoes.move < 0.05, R.draggedBack);
+  await q.screenshot({ path: join(out, "desk-3b-dragged-back.png") });
+  await q.click("button:text-is(\"Reset\")");
+  const f4 = await fitOf();
+  want("desk: Reset puts them back again", f4.every((v, i) => Math.abs(v - f0[i]) < 1e-3), [f0, f4]);
+  await q.locator(".rear").screenshot({ path: join(out, "desk-3c-result-back.png") });
+  // Export: saved at once (no share sheet on a desktop), both files
+  R.exportedBoth = await exportSavedBoth(q, [join(out, "desk-export.png"), join(out, "desk-export-reference.png")], () => q.click(".exp button.primary"));
+  R.exported = R.exportedBoth[0];
+  want("desk: the result exported", !!R.exported && exportOk(R.exported, cn, "lines", true), R.exported);
+  want("desk: the result the other way exported", backOk(R.exportedBoth[1], rn), R.exportedBoth[1]);
   await q.screenshot({ path: join(out, "desk-5-exported.png") });
   // With TARGET_FIT ("ax ay bx by": a fit of the reference onto this
   // straightened canvas, as the lines drawn by hand on 12-05 were laid,
@@ -770,9 +916,81 @@ const desk = async () => {
   return R;
 };
 
+// The default result (the user, 12-11: "For the encaje app, also include a
+// default result (from the default canvas and reference)"): one tap under
+// the first step, on a phone, and the page goes through its own steps with
+// the default pair, covered by the outlines kept in Default.bend (the
+// user's own of 12-08), to the result both ways. Checked: the steps passed
+// (1, 2, 4), the pictures' sizes, both pictures' lines by one fit, the fit
+// as worked in probe/Default.expected and, to a few pixels, as the same
+// outlines drawn again on the desktop above give it; the outlines are
+// there to adjust (step 3: both pictures outlined). Screenshots: demo-*.png
+const demo = async (deskFit) => {
+  const R = {};
+  const c = await browser.newContext({ ...devices["iPhone 13"] });
+  c.setDefaultTimeout(10000);
+  const q = await c.newPage();
+  q.on("pageerror", (e) => log.push("demo pageerror: " + e.message));
+  q.on("console", (m) => { if (m.type() === "error") log.push("demo console: " + m.text()); });
+  await q.goto(url);
+  await q.waitForSelector(".demo button");
+  R.offered = await q.$eval(".demo", (d) => { const b = d.querySelector("button").getBoundingClientRect(); return { text: d.textContent, seen: b.height >= 44 && b.top >= 0 && b.bottom <= innerHeight }; });
+  want("demo: offered on the first screen, in reach", /default result/.test(R.offered.text) && R.offered.seen, R.offered);
+  await q.screenshot({ path: join(out, "demo-0-first.png") });
+  // the steps the page shows, each time one changes
+  await q.evaluate(() => {
+    window.__steps = [];
+    new MutationObserver(() => {
+      const t = [...document.querySelector("main").classList].find((x) => /^s\d$/.test(x));
+      if (t !== window.__steps[window.__steps.length - 1]) window.__steps.push(t);
+    }).observe(document.body, { subtree: true, childList: true, attributes: true });
+  });
+  const t0 = Date.now();
+  await q.locator(".demo button").tap();
+  await q.waitForSelector(".view path.line", { timeout: 60000 });
+  R.msLines = Date.now() - t0;
+  await q.waitForSelector(".rear path.line", { timeout: 60000 });
+  R.msLinesBack = Date.now() - t0;
+  R.steps = await q.evaluate(() => window.__steps.slice());
+  want("demo: through the page's own steps", R.steps.filter((x) => x !== "s1").join() === "s2,s4", R.steps);
+  R.compare = await q.textContent(".compare .say");
+  R.sizes = [await canSize(q), await refSize(q)];
+  want("demo: the default pair", R.sizes.join() === "1682,2097,801,1397", R.sizes);
+  R.fitted = matOf(await q.$eval(".view .fitted", (g) => g.getAttribute("transform")));
+  R.lines = await linesOn(q).then((L) => ({ lines: L.lines, points: L.pts.length }));
+  R.back = await backOf(q);
+  R.backLines = await linesOn(q, ".rear").then((L) => ({ lines: L.lines, points: L.pts.length }));
+  R.backUndoes = offId(matMul(R.fitted, matOf(R.back.fitted)));
+  want("demo: the default result, both ways", R.lines.lines > 50 && R.backLines.lines > 50 && R.back.images === 1 && R.back.stroke === "#ff3da5" && /Both ways, by one fit/.test(R.compare), [R.lines, R.backLines, R.back, R.compare]);
+  want("demo: by one fit", R.backUndoes.lin < 1e-4 && R.backUndoes.move < 0.05, R.backUndoes);
+  // the fit of Default.bend's covers, worked (probe/Default.expected):
+  // scale 1.5656394, turn 0.2933031 degrees, move (245.5871, -24.095825)
+  const fitOf = (m) => ({ s: Math.hypot(m[0], m[1]), deg: Math.atan2(m[1], m[0]) * 180 / Math.PI, b: [m[4], m[5]] });
+  R.fit = fitOf(R.fitted);
+  want("demo: the fit is the kept outlines', as worked", Math.abs(R.fit.s - 1.5656394) < 1e-3 && Math.abs(R.fit.deg - 0.2933031) < 0.01 && Math.abs(R.fit.b[0] - 245.5871) < 0.5 && Math.abs(R.fit.b[1] + 24.095825) < 0.5, R.fit);
+  if (deskFit) {
+    R.deskFit = fitOf(matOf(deskFit));
+    want("demo: and as the same outlines drawn again give it, to a few pixels", Math.abs(R.fit.s - R.deskFit.s) < 0.005 && Math.abs(R.fit.deg - R.deskFit.deg) < 0.2 && Math.abs(R.fit.b[0] - R.deskFit.b[0]) < 6 && Math.abs(R.fit.b[1] - R.deskFit.b[1]) < 6, [R.fit, R.deskFit]);
+  }
+  await q.screenshot({ path: join(out, "demo-1-compare.png") });
+  await q.locator(".view").screenshot({ path: join(out, "demo-2-result.png") });
+  await q.locator(".rear").screenshot({ path: join(out, "demo-3-result-back.png") });
+  // the outlines are there to adjust: step 3, both pictures outlined
+  await q.locator("text=Adjust the outlines").scrollIntoViewIfNeeded();
+  await q.locator("text=Adjust the outlines").tap();
+  await q.waitForSelector(".sides .tab");
+  R.tabs = await q.$$eval(".sides .tab", (ts) => ts.map((t) => t.textContent));
+  R.refLoop = (await q.$$eval("#m-ref path", (ps) => ps.map((x) => x.getAttribute("d")))).map((d) => (d.match(/[ML]/g) || []).length);
+  want("demo: the outlines are there to adjust", R.tabs.length === 2 && R.tabs.every((t) => t.endsWith("✓")) && R.refLoop.join() === "300", [R.tabs, R.refLoop]);
+  await q.screenshot({ path: join(out, "demo-4-outlines.png") });
+  await c.close();
+  return R;
+};
+
 if (!given && !loops) {
   try { r.phone = await phone(); } catch (e) { fails.push("phone: threw: " + e.message); }
   try { r.desk = await desk(); } catch (e) { fails.push("desk: threw: " + e.message); }
+  try { r.demo = await demo(r.desk && r.desk.fitted); } catch (e) { fails.push("demo: threw: " + e.message); }
 }
 r.log = log;
 want("no page errors", log.length === 0, log);

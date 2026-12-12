@@ -89,6 +89,28 @@ def sim.is_eq(s: Sim, t: Sim) -> Bool:
     case Sim{a, b} Sim{c2, d}:
       Bool.and(c.is_eq(a, c2), c.is_eq(b, d))
 
+# 1 / a: conj(a) / |a|² (of 0, 0: Q.q.inv's)
+def c.inv(a: C) -> C:
+  match a:
+    case C{+x, +y}:
+      c.scale(Q.q.inv(Q.q.add(Q.q.mul(x, x), Q.q.mul(y, y))), C{x, Q.q.neg(y)})
+
+# s the other way, z ↦ (z − b) / a: where s puts the reference's points on
+# the canvas, its inverse puts the canvas's back on the reference (DESIGN.md,
+# "The result, both ways"). None when a = 0: s sends every point to b, and
+# nothing comes back
+def sim.inv.if(zero: Bool, +ia: C, b: C) -> Maybe<&2, Sim>:
+  match zero:
+    case True{}:
+      None{}
+    case False{}:
+      Some{Sim{ia, c.neg(c.mul(ia, b))}}
+
+def sim.inv(s: Sim) -> Maybe<&2, Sim>:
+  match s:
+    case Sim{+a, b}:
+      sim.inv.if(Q.q.is_zero(c.norm2(a)), c.inv(a), b)
+
 # a pin: the reference's point and the canvas's
 type Pin is Data:
   Pin{+r: C, +w: C}
@@ -180,6 +202,15 @@ def pairs.map_w(+t: Sim, ps: List<&2, Pin>) -> List<&2, Pin>:
       Nil{}
     case Con{Pin{r, w}, rest}:
       Pin{r, sim.apply(t, w)} <> pairs.map_w(t, rest)
+
+# the pins the other way: the canvas's point as the reference's, and the
+# reference's as the canvas's
+def pairs.swap(ps: List<&2, Pin>) -> List<&2, Pin>:
+  match ps:
+    case Nil{}:
+      Nil{}
+    case Con{Pin{r, w}, rest}:
+      Pin{w, r} <> pairs.swap(rest)
 
 # the pins of a similarity applied to points: wᵢ = s(rᵢ)
 def pairs.by(+s: Sim, rs: List<&2, C>) -> List<&2, Pin>:

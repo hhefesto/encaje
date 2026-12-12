@@ -1,7 +1,10 @@
 import Base
 import ./Blob.bend as B
 
-# Lines: the reference's own lines, inside its cover.
+# Lines: a picture's own lines, inside its cover: the reference's (laid over
+# the canvas) and, the other way (the user, 12-11: "a trace of the canvas
+# over the reference picture"), the canvas's (laid over the reference). What
+# is said of the reference below holds for either picture.
 #
 # The user, 12-08: the loops (the covers) are "just a tool to define what
 # subarea needs the tracing, not something to show in the last result"; the
@@ -86,9 +89,15 @@ def wh.h(+s: Wh) -> U32:
     case Wh{w, h}:
       h
 
-# what the page is asked for: "ref W H"
+# what the page is asked for: "SLOT W H", the slot's picture (rw × rh) at
+# its working size ("ref": the reference; "can": the canvas, whose own
+# lines go over the reference, the result the other way)
+def ask.of(+slot: String, +rw: U32, +rh: U32) -> String:
+  slot ++ " " ++ U32.show(wh.w(wh.of(rw, rh))) ++ " " ++ U32.show(wh.h(wh.of(rw, rh)))
+
+# the reference: "ref W H"
 def ask(+rw: U32, +rh: U32) -> String:
-  "ref " ++ U32.show(wh.w(wh.of(rw, rh))) ++ " " ++ U32.show(wh.h(wh.of(rw, rh)))
+  ask.of("ref", rw, rh)
 
 # the depth of an array with a cell past n: 2^d > n
 def depth.go(k: Nat, +n: U32, +d: Nat, +p: U32) -> Nat:

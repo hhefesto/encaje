@@ -25,6 +25,15 @@ def show.fit(m: Maybe<&2, B.Fit>) -> String:
     case Some{+f}:
       "s=" ++ F32.show(B.fit.s(f)) ++ " turn=" ++ F32.show(B.fit.deg(f)) ++ "° b=(" ++ F32.show(fit.bx(f)) ++ ", " ++ F32.show(fit.by(f)) ++ ") share=" ++ F32.show(B.fit.o(f))
 
+# the fit the other way (Blob.bend's fit.inv: the canvas's lines over the
+# reference go by it), and there and back
+def inv.of(m: Maybe<&2, B.Fit>) -> Maybe<&2, B.Fit>:
+  match m:
+    case None{}:
+      None{}
+    case Some{+f}:
+      Some{B.fit.inv(f)}
+
 # (x, y) through z ↦ (c + i·s)·z + (500, 500) (s ≥ 0: y down, so the turn is
 # clockwise on the screen), and through its mirror turn (c − i·s)
 def tw(+c: U32, +s: U32, +p: B.P) -> B.P:
@@ -123,3 +132,10 @@ def main() -> IO(Unit):
     IO.print("L+dab " ++ show.fit(B.fit([B.Loop{ell2()}, B.Brush{True{}, 1, [B.P{4, 2}]}], [B.Loop{tws(899, 60, ell2())}, B.Brush{True{}, 901, [tw(899, 60, B.P{4, 2})]}])))
     # a loop of 300 points, radius about 1000 (a real one's size)
     IO.print("big " ++ show.fit(B.fit(B.loops([blob(300n)]), B.loops([tws.unit(blob(300n))]))))
+    # the other way: z ↦ 2·z + (3, 4) undone is z ↦ z/2 − (1.5, 2); the
+    # turn of 3.8183° undone is one of −3.8183°, its scale 1/901, its move
+    # −(899 − 60i)·(500 + 500i)/901² = −(0.5907, 0.5168); and there and
+    # back is the fit again
+    IO.print("square inv " ++ show.fit(inv.of(B.fit(B.loops([sq(0, 0, 10)]), B.loops([sq(3, 4, 20)])))))
+    IO.print("tri inv " ++ show.fit(inv.of(B.fit(B.loops([tri()]), B.loops([tws(899, 60, tri())])))))
+    IO.print("tri inv inv " ++ show.fit(inv.of(inv.of(B.fit(B.loops([tri()]), B.loops([tws(899, 60, tri())]))))))

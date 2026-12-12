@@ -15,6 +15,11 @@
 // "can" (the canvas straightened: see warp). A default picture's answer ends
 // in " preset" (App.bend knows the default canvas's corners).
 //
+// preset (App.bend asks, for the default result): "slot src mark" -> the
+// page's own file src read into the slot as a default picture's button
+// does, its answer ending in " mark" ("demo": App.bend then goes on by
+// itself). warp gives back a word after what it is asked the same way.
+//
 // warp (Flat.bend decides, App.bend asks): "W H m11 m12 m13 m21 m22 m23 m31
 // m32 m33" -> the raw photo drawn again as a W x H picture, each pixel
 // (its middle, X + .5, Y + .5) read bilinearly from the photo where the map
@@ -22,11 +27,12 @@
 // The answer comes on the images channel as "can W H url" ("can busy"
 // first, "can fail" if it cannot be done), and the snap reads "can" from it.
 //
-// pixels (Lines.bend asks, as Compare opens): "slot W H" -> the slot's
-// picture drawn W x H, its colours as "W H " then three characters a pixel
-// ('0' + each channel, 8 bits), row by row; "fail" if there is none. Answered
-// a frame later (the page shows it is tracing first); what is traced is
-// Lines.bend's.
+// pixels (Lines.bend asks, as Compare opens: the reference's, "ref", then
+// the canvas's, "can", whose lines go over the reference): "slot W H" -> the
+// slot's picture drawn W x H, its colours as "W H " then three characters a
+// pixel ('0' + each channel, 8 bits), row by row; "fail" if there is none.
+// Answered a frame later (the page shows it is tracing first); what is
+// traced is Lines.bend's.
 //
 // samples (Blob.bend's snap asks): "slot x y x y ..." (the picture's own
 // pixels) -> "slot " and, for each place, its colour as three characters
@@ -34,16 +40,19 @@
 // most SMALL pixels long (so smoothed). Where to read and what to make of it
 // is App.bend's and Blob.bend's.
 //
-// export (App.bend asks, from Compare's Export): "W H name svg" (the result
-// as shown, an SVG of App.bend's) -> the SVG drawn W x H as a PNG file named
-// name. The pictures in it (this page's object URLs) are written into it as
-// data first: an SVG drawn as a picture loads nothing. The answer: "W H url
-// share" (url, the file's object URL; share, 1 if this device's share sheet
-// takes the file and its pointer is a finger, else 0), or "fail".
+// export (App.bend asks, from Compare's Export): one picture or more, U+001E
+// between them (the result as shown and, on Lines, the result the other
+// way), each "W H name svg" (an SVG of App.bend's) -> each SVG drawn W x H as
+// a PNG file named name, all at once. The pictures in an SVG (this page's
+// object URLs) are written into it as data first: an SVG drawn as a picture
+// loads nothing. The answer: "share" (1 if this device's share sheet takes
+// the files and its pointer is a finger, else 0), then " W H url" for each
+// file, in order (url, the file's object URL); or "fail" if any could not
+// be made.
 //
-// share (App.bend asks, once the file is made, and a button with
-// data-share): the file last made, to the device's share sheet (a phone's
-// saves it to its photos). The browser opens it only within a tap or soon
+// share (App.bend asks, once the files are made, and a button with
+// data-share): the files last made, to the device's share sheet (a phone's
+// saves them to its photos). The browser opens it only within a tap or soon
 // after one; a refusal is left at that (Share, a tap, is still there).
 
 const MAX = 2400;
@@ -103,8 +112,10 @@ const shrink = (file, slot) =>
 
 const urls = {};
 
-// a picture for a slot, as a file or as the promise of one
-const take = (slot, file, preset) => {
+// a picture for a slot, as a file or as the promise of one (mark: a word
+// said after the picture: "preset", a default picture; "demo", one read
+// for the default result)
+const take = (slot, file, mark) => {
   if (!told) return;
   told(slot + " busy");
   Promise.resolve(file)
@@ -113,7 +124,7 @@ const take = (slot, file, preset) => {
       ({ url, w, h }) => {
         if (urls[slot]) URL.revokeObjectURL(urls[slot]);
         urls[slot] = url;
-        told(slot + " " + w + " " + h + " " + url + (preset ? " preset" : ""));
+        told(slot + " " + w + " " + h + " " + url + (mark ? " " + mark : ""));
       },
       () => told(slot + " fail"),
     );
@@ -127,6 +138,9 @@ document.addEventListener("change", (ev) => {
   if (f) take(slot, f);
 });
 
+// one of the page's own files, as a chosen one
+const fetched = (src) => fetch(src).then((r) => (r.ok ? r.blob() : Promise.reject(new Error("fetch"))));
+
 // a default picture (a button with data-slot and data-src, App.bend's
 // preset): the page's own file, read as a chosen one is. Read as the click
 // begins (capture), before the page answers it: a click that changes the
@@ -134,7 +148,7 @@ document.addEventListener("change", (ev) => {
 document.addEventListener("click", (ev) => {
   const t = ev.target && ev.target.closest && ev.target.closest("button[data-slot][data-src]");
   if (!t) return;
-  take(t.dataset.slot, fetch(t.dataset.src).then((r) => (r.ok ? r.blob() : Promise.reject(new Error("fetch")))), true);
+  take(t.dataset.slot, fetched(t.dataset.src), "preset");
 }, true);
 
 // the raw photo through the map m, W x H (see warp above)
@@ -198,25 +212,26 @@ const asData = (u) =>
       f.readAsDataURL(b);
     }));
 
-// the file last made (export), and its object URL
+// the files last made (export), each with its object URL
 let made = null;
 
 const share = () => {
   if (!made || !navigator.share) return;
-  navigator.share({ files: [made.file] }).catch(() => {});
+  navigator.share({ files: made.map((m) => m.file) }).catch(() => {});
 };
 
 document.addEventListener("click", (ev) => {
   if (ev.target && ev.target.closest && ev.target.closest("button[data-share]")) share();
 }, true);
 
-const exportPng = (arg, done) => {
+// one picture, "W H name svg", as a PNG file (see export above)
+const png = (arg) => {
   const a = arg.indexOf(" "), b = arg.indexOf(" ", a + 1), c = arg.indexOf(" ", b + 1);
   const W = +arg.slice(0, a), H = +arg.slice(a + 1, b), name = arg.slice(b + 1, c);
   let svg = arg.slice(c + 1);
-  if (!(W > 0 && H > 0) || c < 0) return done("fail");
+  if (!(W > 0 && H > 0) || c < 0) return Promise.reject(new Error("arg"));
   const us = [...new Set([...svg.matchAll(/href='(blob:[^']*)'/g)].map((m) => m[1]))];
-  Promise.all(us.map((u) => asData(u).then((d) => [u, d])))
+  return Promise.all(us.map((u) => asData(u).then((d) => [u, d])))
     .then((ds) => {
       for (const [u, d] of ds) svg = svg.split("'" + u + "'").join("'" + d + "'");
       const img = new Image();
@@ -235,16 +250,19 @@ const exportPng = (arg, done) => {
       cv.getContext("2d").drawImage(img, 0, 0, W, H);
       cv.toBlob((bl) => (bl ? ok(bl) : no(new Error("toBlob"))), "image/png");
     }))
-    .then((bl) => {
-      const file = new File([bl], name, { type: "image/png" });
-      if (made) URL.revokeObjectURL(made.url);
-      made = { file, url: URL.createObjectURL(bl) };
-      let can = false;
-      try {
-        can = !!(navigator.canShare && navigator.canShare({ files: [file] }) && matchMedia("(pointer: coarse)").matches);
-      } catch (e) {}
-      done(W + " " + H + " " + made.url + " " + (can ? 1 : 0));
-    }, () => done("fail"));
+    .then((bl) => ({ W, H, bl, file: new File([bl], name, { type: "image/png" }) }));
+};
+
+const exportPng = (arg, done) => {
+  Promise.all(arg.split("\u001e").map(png)).then((fs) => {
+    if (made) for (const m of made) URL.revokeObjectURL(m.url);
+    made = fs.map((f) => ({ file: f.file, url: URL.createObjectURL(f.bl) }));
+    let can = false;
+    try {
+      can = !!(navigator.canShare && navigator.canShare({ files: fs.map((f) => f.file) }) && matchMedia("(pointer: coarse)").matches);
+    } catch (e) {}
+    done((can ? 1 : 0) + fs.map((f, i) => " " + f.W + " " + f.H + " " + made[i].url).join(""));
+  }, () => done("fail"));
 };
 
 export const host = {
@@ -268,8 +286,16 @@ export const host = {
       done(s);
     }, 30);
   },
+  // a default picture the page asks for itself (App.bend's default result):
+  // "slot src mark", read as the click above reads one
+  preset: (arg) => {
+    const t = arg.split(" ");
+    take(t[0], fetched(t[1]), t[2] || "preset");
+  },
   warp: (arg) => {
     const t = arg.split(" "), src = full.raw;
+    // (a word after what is asked comes back after the picture: "demo")
+    const word = t[0] === "same" ? t[1] : t[11], mark = word ? " " + word : "";
     if (!told) return;
     if (!src) return told("can fail");
     if (t[0] === "same") {
@@ -277,7 +303,7 @@ export const host = {
       full.can = src;
       if (urls.can) URL.revokeObjectURL(urls.can);
       urls.can = null;
-      return told("can " + src.width + " " + src.height + " " + urls.raw);
+      return told("can " + src.width + " " + src.height + " " + urls.raw + mark);
     }
     const W = +t[0], H = +t[1], m = t.slice(2, 11).map(Number);
     if (!(W > 0 && H > 0) || m.length !== 9 || m.some((x) => !isFinite(x))) return told("can fail");
@@ -296,7 +322,7 @@ export const host = {
         if (!b) return told("can fail");
         if (urls.can) URL.revokeObjectURL(urls.can);
         urls.can = URL.createObjectURL(b);
-        told("can " + W + " " + H + " " + urls.can);
+        told("can " + W + " " + H + " " + urls.can + mark);
       }, "image/jpeg", 0.92);
     }, 30);
   },

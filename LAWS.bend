@@ -45,6 +45,13 @@ def maybe.sim.same(a: Maybe<&2, G.Sim>, b: Maybe<&2, G.Sim>) -> Bool:
     case Some{s} None{}:
       False{}
 
+def maybe.inv(m: Maybe<&2, G.Sim>) -> Maybe<&2, G.Sim>:
+  match m:
+    case None{}:
+      None{}
+    case Some{s}:
+      G.sim.inv(s)
+
 def maybe.sse(ps: List<&2, G.Pin>, m: Maybe<&2, G.Sim>) -> Q.Q:
   match m:
     case None{}:
@@ -71,6 +78,50 @@ law fit_noisy:
 # No spread on the reference (every pin at one point): no fit.
 law fit_needs_spread:
   {Maybe.is_none(&2, G.Sim, G.fit([G.Pin{G.c.of(5, 5), G.c.of(1, 1)}, G.Pin{G.c.of(5, 5), G.c.of(9, 9)}])) == True{} : Bool}
+
+# The other way (DESIGN.md, "The result, both ways"): the result is two
+# pictures, the reference's lines on the canvas by the fit and the canvas's
+# lines on the reference by its inverse. One fit, so the two say one thing:
+
+def some.id() -> Maybe<&2, G.Sim>:
+  Some{G.sim.id()}
+
+# m, then s after it: s ∘ m
+def maybe.sim.before(m: Maybe<&2, G.Sim>, s: G.Sim) -> Maybe<&2, G.Sim>:
+  match m:
+    case None{}:
+      None{}
+    case Some{i}:
+      Some{G.sim.then(i, s)}
+
+# the inverse undoes the similarity, after it ...
+law inv_after:
+  {maybe.sim.same(maybe.sim.before(G.sim.inv(ex.s()), ex.s()), some.id()) == True{} : Bool}
+
+# ... and before it (the canvas onto the reference and back is the canvas).
+law inv_before:
+  {maybe.sim.same(maybe.sim.then(ex.s(), G.sim.inv(ex.s())), some.id()) == True{} : Bool}
+
+# Exact data fitted the other way (the canvas's pins onto the reference's)
+# gives the fit's inverse: on a true copy, either way is the same answer.
+law inv_is_fit_back:
+  {maybe.sim.same(G.fit(G.pairs.swap(G.pairs.by(ex.s(), ex.rs()))), G.sim.inv(ex.s())) == True{} : Bool}
+
+# Not so with a pin off. Least squares the other way, worked by hand:
+# a = (3975 + 25i)/7901, b = −(3950 + 2000i)/7901 ...
+law fit_back_noisy:
+  {G.maybe.sim.is(G.fit(G.pairs.swap(ex.noisy())), G.Sim{G.C{Q.q.ratio(3975, 7901), Q.q.ratio(25, 7901)}, G.C{Q.q.neg(Q.q.ratio(3950, 7901)), Q.q.neg(Q.q.ratio(2000, 7901))}}) == True{} : Bool}
+
+# ... which is not the fit's inverse (1/a there is about 1.98759 − 0.01250i;
+# the fit's a is 159/80 − i/80 = 1.9875 − 0.0125i): two fits would lay the
+# two pictures by two different maps. So the result takes one fit and its
+# inverse, never two fits.
+law inv_is_not_fit_back_noisy:
+  {maybe.sim.same(G.fit(G.pairs.swap(ex.noisy())), maybe.inv(G.fit(ex.noisy()))) == False{} : Bool}
+
+# A similarity that sends everything to one point has no inverse.
+law inv_needs_scale:
+  {Maybe.is_none(&2, G.Sim, G.sim.inv(G.Sim{G.c.zero(), G.c.of(3, 4)})) == True{} : Bool}
 
 # Q: normal form and the browser's decimals.
 law q_normal:

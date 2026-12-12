@@ -30,6 +30,9 @@ def sq(+x0: U32, +y0: U32, +x1: U32, +y1: U32) -> List<&2, B.P>:
 def main() -> IO(Unit):
   do IO<Unit>:
     IO.print("size " ++ L.ask(801, 1397) ++ ", " ++ L.ask(3000, 4000) ++ ", " ++ L.ask(60, 40))
+    # the canvas's pixels, asked for the same way (its lines go over the
+    # reference)
+    IO.print("size " ++ L.ask.of("can", 801, 1397) ++ ", " ++ L.ask.of("can", 4000, 3000))
     # a cover round the rectangle: its outline, one closed line on its
     # border's pixels (x 15 and 44, y 10 and 29, give or take one; the
     # corners rounded by the smoothing)

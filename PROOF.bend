@@ -18,6 +18,24 @@ def Laws.fit_noisy():
 def Laws.fit_needs_spread():
   {==}
 
+def Laws.inv_after():
+  {==}
+
+def Laws.inv_before():
+  {==}
+
+def Laws.inv_is_fit_back():
+  {==}
+
+def Laws.fit_back_noisy():
+  {==}
+
+def Laws.inv_is_not_fit_back_noisy():
+  {==}
+
+def Laws.inv_needs_scale():
+  {==}
+
 def Laws.q_normal():
   {==}
 

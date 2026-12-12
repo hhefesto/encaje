@@ -51,12 +51,15 @@ h3 { margin: 22px 0 8px; font: 600 19px/1.2 var(--serif); }
 .drop .tip { margin-left: auto; margin-right: auto; }
 .picks { display: flex; flex-wrap: wrap; gap: 10px; justify-content: center; }
 .shot .picks { justify-content: flex-start; margin-top: 12px; }
-.pick, .bar button, .bar a.save, .compare > .bar button, .shot .picks button, .compare > button {
+.pick, .bar button, .bar a.save, .compare > .bar button, .shot .picks button, .compare > button, .demo button {
   position: relative; display: inline-flex; align-items: center; gap: 8px; min-height: 46px; padding: 0 18px;
   border-radius: 12px; border: 1px solid var(--rule); background: var(--paper); color: var(--ink); cursor: pointer;
   font-size: 15.5px; font-weight: 550; -webkit-tap-highlight-color: transparent; transition: transform .08s, background .15s;
 }
-.pick:active, .bar button:active, .bar a.save:active, .picks button:active { transform: scale(.97); }
+.pick:active, .bar button:active, .bar a.save:active, .picks button:active, .demo button:active { transform: scale(.97); }
+/* under the first step: the default result, one press away */
+.demo { margin-top: 18px; text-align: center; color: var(--ink-2); }
+.demo p { margin: 0 auto 10px; max-width: 46ch; font-size: 14.5px; }
 .bar a.save { text-decoration: none; }
 .primary, .pick.primary { background: var(--accent) !important; border-color: var(--accent) !important; color: #fff !important; }
 .primary:hover { background: var(--accent-2) !important; }
@@ -155,12 +158,19 @@ button:disabled { opacity: .45; cursor: default; }
 .fade { display: flex; align-items: center; gap: 10px; margin: 0 0 12px; color: var(--ink-2); font-size: 14px; }
 .fade.off { visibility: hidden; }
 .fade input { flex: 1; max-width: 320px; accent-color: var(--accent); }
-.view > img { visibility: hidden; }
+.view > img, .rear > img { visibility: hidden; }
 /* the result: the mouse drags the lines; the sliders under it move, size
    and turn them (a finger scrolls the page) */
 .compare { --tall: 82vh; }
 @supports (height: 1svh) { .compare { --tall: 82svh; } }
-.view { cursor: grab; margin: 0 auto; }
+.view, .rear { cursor: grab; margin: 0 auto; }
+/* Lines: the result both ways (the reference's lines on the canvas, the
+   canvas's on the reference): side by side on a wide screen, one under the
+   other on a phone */
+.pair { display: grid; gap: 14px; }
+.res { min-width: 0; }
+.cap { margin: 0 0 6px; text-align: center; color: var(--ink-2); font-size: 14px; }
+@media (min-width: 760px) { .pair { grid-template-columns: 1fr 1fr; align-items: start; } }
 .nudge { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 18px; margin: 12px 0 0; }
 .nudge .tip { flex-basis: 100%; margin: 0; color: var(--ink-2); font-size: 14px; }
 .knob { display: inline-flex; align-items: center; gap: 8px; font-size: 14px; color: var(--ink-2); }
@@ -168,7 +178,7 @@ button:disabled { opacity: .45; cursor: default; }
 .knob input { width: 130px; accent-color: var(--accent); }
 .knob output { min-width: 3.4em; font-variant-numeric: tabular-nums; color: var(--ink); }
 .nudge button { border: 1px solid var(--rule); background: var(--paper-2); color: var(--ink-2); border-radius: 10px; padding: 8px 12px; font-size: 14px; font-weight: 550; cursor: pointer; }
-.compare.tracing .view { opacity: .75; }
+.compare.tracing .view, .compare.tracing .rear, .compare.tracing2 .rear { opacity: .75; }
 /* export: the result as a file (Save, and Share where the device has a share sheet) */
 .exp { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; margin-left: auto; }
 .bar .exp .primary { margin-left: 0; }

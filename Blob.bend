@@ -643,6 +643,19 @@ def fit.moved(+f: Fit, +k: F32, +r: F32, +cx: F32, +cy: F32, +tx: F32, +ty: F32)
       +qy = F32.mul(k, F32.sin(r))
       Fit{F32.sub(F32.mul(qx, ax), F32.mul(qy, ay)), F32.add(F32.mul(qy, ax), F32.mul(qx, ay)), F32.add(F32.add(cx, F32.sub(F32.mul(qx, F32.sub(bx, cx)), F32.mul(qy, F32.sub(by, cy)))), tx), F32.add(F32.add(cy, F32.add(F32.mul(qy, F32.sub(bx, cx)), F32.mul(qx, F32.sub(by, cy)))), ty), o}
 
+# the fit the other way, z ↦ (z − b) / a: where the fit puts a point of
+# the reference on the canvas, this puts that point of the canvas back on
+# the reference (Geom.bend's sim.inv, in F32; LAWS.bend's inv_after,
+# inv_before). A fit's scale is never 0 (the covers have area); its share
+# kept
+def fit.inv(+f: Fit) -> Fit:
+  match f:
+    case Fit{+ax, +ay, +bx, +by, o}:
+      +n = F32.max(F32.add(F32.mul(ax, ax), F32.mul(ay, ay)), 0.000000000001)
+      +ix = F32.div(ax, n)
+      +iy = F32.sub(0.0, F32.div(ay, n))
+      Fit{ix, iy, F32.sub(F32.mul(iy, by), F32.mul(ix, bx)), F32.sub(0.0, F32.add(F32.mul(iy, bx), F32.mul(ix, by))), o}
+
 # the fit under the turn t, with its share
 def fit.share(+f: Fit, +o: F32) -> Fit:
   match f:
